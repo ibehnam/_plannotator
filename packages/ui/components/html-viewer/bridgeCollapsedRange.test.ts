@@ -44,7 +44,11 @@ const KEEP_MS = constant('LOST_PLACE_KEEP_MS');
 const MAX_QUOTE = constant('MAX_SELECTION_TEXT');
 
 type Target = { kind: 'range'; range: Range | null; text: string; markerless: boolean; searchBackoffUntil?: number };
-type Record = { id: string; params: { anchor: { id: string } | null }; targets: Target[] };
+type Record = {
+  id: string;
+  params: { anchor: { id: string } | null; textPosition?: { anchor: { id: string }; start: number; end: number } };
+  targets: Target[];
+};
 
 /** The bridge's per-pass target refresh in this document, on a clock the test moves. */
 function bridge() {
@@ -62,7 +66,7 @@ function bridge() {
      function monotonicNow() { return clock; }
      function isViewerOverlayNode() { return false; }
      function resolveAnchorElement(anchor) { return anchor ? document.getElementById(anchor.id) : null; }
-     ${['rangeAlive', 'findTextRange', 'notePlace', 'rangeAtPlace', 'sameWords', 'rangeCollapsed', 'deadSearchAllowed', 'noteDeadSearchResult', 'refreshRecordTargets'].map(extractFunction).join('\n')}
+     ${['rangeAlive', 'findTextRange', 'textIndex', 'rangeOver', 'squashedText', 'firstTextOffsetIn', 'rangeAtTextPosition', 'resolveTextPosition', 'notePlace', 'rangeAtPlace', 'sameWords', 'rangeCollapsed', 'deadSearchAllowed', 'noteDeadSearchResult', 'refreshRecordTargets'].map(extractFunction).join('\n')}
      return {
        rangeAlive: rangeAlive,
        refresh: function(record) { deadSearchBudget = Infinity; refreshRecordTargets(record); },
@@ -234,6 +238,27 @@ describe.skipIf(!hasDom)('a text highlight whose text leaves the page', () => {
       expect(record.targets[0]!.range).toBeNull();
       expect(reportedUnanchored(record, b)).toBe(true);
     }
+  });
+
+  // Guards (a text selection's saved position, this fork's patch 3): the same replacement, for a highlight that saved
+  // its element and offsets. Identity fails, and the position reads the same words at the same place again, so the
+  // highlight is back on its own row; the other row that shares the word is never taken.
+  test('the text node replaced, with a saved position: back on its own row, never the other', () => {
+    const { range, record, b } = setup(
+      '<div id="l"><p id="r0">Revenue grew.</p><p id="r1">Revenue fell.</p></div>',
+      'r1', 0, 7, 'Revenue',
+    );
+    record.params.textPosition = { anchor: { id: 'r1' }, start: 0, end: 7 };
+    const row = byId('r1');
+    const old = row.firstChild as Text;
+    const fresh = document.createTextNode('Revenue fell.');
+    liveRemove(old, [range]);
+    liveInsert(row, fresh, row.firstChild, [range]);
+    pass(record, b);
+    expect(rowOf(record)).toBe('r1');
+    expect(record.targets[0]!.range!.startContainer).toBe(fresh);
+    expect(record.targets[0]!.range!.toString()).toBe('Revenue');
+    expect(reportedUnanchored(record, b)).toBe(false);
   });
 
   // Guards (rewrite, then removal): once lost, nothing ever falls back to the first occurrence in the document.
