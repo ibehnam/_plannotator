@@ -108,6 +108,7 @@ export interface Annotation {
   htmlAnchor?: HtmlElementAnchor; // raw-HTML pinpoint: serialized element anchor for reliable restoration
   elementContext?: HtmlElementContext; // raw-HTML / live-app pinpoint: bounded agent-facing description of the primary element (never used by restore)
   htmlAdditionalTargets?: HtmlAnnotationTarget[]; // raw-HTML shift-click multi-select: extra elements this one comment covers (primary stays htmlAnchor/originalText)
+  htmlTextPosition?: HtmlTextPosition; // raw-HTML text selection: where it stands, so a repeated quote restores and exports on its own occurrence. Additive: without it, restore searches for the quote as before
   diagramAnchor?: DiagramAnchor; // a comment on a rendered diagram part (Mermaid / Graphviz fence): the part's own id, label and document source line; the highlighter skips it and the diagram overlay restores it (see @plannotator/core/diagram-anchor)
   htmlBlockAnchor?: HtmlBlockAnchor; // a comment on an element of a live `html` block in the document (the Inbox's messages): which block (its place, its embed id, its fence's lines); the element is `htmlAnchor` / `elementContext` inside that block's page. The highlighter skips it and the block's own viewer restores it (see @plannotator/core/html-block-anchor)
   imageRegion?: ImageRegion; // a comment on part of an image in a markdown document (#2100): the image's src as written, its document line, and the box in the image's own pixels; drawn by the image viewer, skipped by the highlighter, exported as `Image:` / `Region:` lines (see @plannotator/core/image-region)
@@ -145,6 +146,19 @@ export interface HtmlElementAnchor {
    * exact match and never one nearby.
    */
   structure?: HtmlAnchorStructure;
+}
+
+/**
+ * Where a raw-HTML text selection stands: the element it starts in, and
+ * half-open character offsets from that element's first character in the
+ * document's text, `end` possibly past the element. Mirrors
+ * `HtmlTextPosition` in `@plannotator/core/html-anchor`, whose
+ * `parseHtmlTextPosition` validates it at the parent trust boundary.
+ */
+export interface HtmlTextPosition {
+  anchor: HtmlElementAnchor;
+  start: number;
+  end: number;
 }
 
 /**
