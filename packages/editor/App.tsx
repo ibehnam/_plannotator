@@ -810,8 +810,10 @@ const App: React.FC = () => {
   // captures clicks for pinpoint annotation; disarmed (Interact) = clicks are
   // fully native while committed markers stay visible/clickable and text
   // drag-selection commenting stays live. Session-only, never persisted.
-  // Annotate sessions apply their startup preference when /api/plan loads.
-  const [htmlAnnotateArmed, setHtmlAnnotateArmed] = useState(true);
+  // BOTH surface kinds open in Interact, so a page's own controls answer its
+  // first click; Mod+Shift+A, the header pen or the Options menu arms it, and
+  // Esc drops back.
+  const [htmlAnnotateArmed, setHtmlAnnotateArmed] = useState(false);
   const handleHtmlAnnotateToggle = useCallback(() => setHtmlAnnotateArmed((v) => !v), []);
   const handleHtmlToolsToggle = useCallback(() => setHtmlToolsHidden((v) => !v), []);
   const handleHtmlAnnotateExit = useCallback(() => setHtmlAnnotateArmed(false), []);
@@ -4116,6 +4118,8 @@ const App: React.FC = () => {
           // proxy origin. No rawHtml, no version fields, no sharing.
           setRenderAs('html');
           setMarkdown('');
+          // Live sessions open in Interact like every HTML surface
+          // (htmlAnnotateArmed defaults false): Mod+Shift+A arms pinpoint.
           setLiveApp({
             appUrl: data.appUrl,
             origin: new URL(data.appUrl).origin,
@@ -4169,7 +4173,6 @@ const App: React.FC = () => {
         if (data.mode === 'annotate' || data.mode === 'annotate-last' || folderLike || data.mode === 'annotate-app') {
           setAnnotateMode(true);
           setAnnotateSource(data.mode === 'annotate-last' ? 'message' : folderLike ? 'folder' : 'file');
-          setHtmlAnnotateArmed(configStore.get('htmlAnnotateOnStartup'));
           setConfiguredAnnotateView(parseAnnotateOpenView(data.serverConfig?.annotateView));
           setGate(data.gate ?? false);
           setClientLease(data.clientLease ?? null);
