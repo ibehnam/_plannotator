@@ -4,7 +4,7 @@
  * an agent's icon would be and names it "Script" (the owner, 2026-11-23). The failures these catch:
  *   - a script's row or message head still drawing the neutral `</>` and "An agent";
  *   - an agent with a session but no known host or name (a stdio shim's `ses_` agent) read as a script;
- *   - an agent's shell the CLI names (Gemini CLI: a name, no session) read as a script;
+ *   - an agent's shell the CLI names (AGY: a name, no session) read as a script;
  *   - a routine's row, or an agent's row beside a script's, changing;
  *   - a thread only a script wrote in naming it two ways on one screen (heads "Script", the reply box "An agent");
  *   - a thread a script started and a session took over showing "Script" (or the terminal) on its row, or a label
@@ -24,14 +24,14 @@ const hasDom = typeof document !== 'undefined';
 
 const SCRIPT: InboxAuthor = { kind: 'agent', host: null, session: null, name: null };
 const SHIM: InboxAuthor = { kind: 'agent', host: null, session: 'ses_shim1', name: null };
-const GEMINI: InboxAuthor = { kind: 'agent', host: null, session: null, name: 'Gemini CLI' };
+const GEMINI: InboxAuthor = { kind: 'agent', host: null, session: null, name: 'AGY' };
 const CLAUDE: InboxAuthor = { kind: 'agent', host: 'claude-code', session: 'ses-api', name: 'Claude Code' };
 
 describe('who is a script', () => {
   test('only an agent with no session, host or name, by its author alone, as its mark is', () => {
     expect(messageAuthorName({ author: SCRIPT })).toBe('Script');
     expect(messageAuthorName({ author: SHIM })).toBe('An agent');
-    expect(messageAuthorName({ author: GEMINI })).toBe('Gemini CLI');
+    expect(messageAuthorName({ author: GEMINI })).toBe('AGY');
     expect(messageAuthorName({ author: CLAUDE })).toBe('Claude Code');
     // One that woke with no session, host or name: the mark (by the author) draws the terminal, so the name agrees.
     expect(messageAuthorName({ author: SCRIPT, wakes: true })).toBe('Script');

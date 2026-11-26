@@ -30,23 +30,23 @@ test("anything else is as before: another id is refused, a shell that names no s
 });
 
 /**
- * An agent's own shell that names no session (Gemini CLI, Copilot CLI, Cursor, OpenCode or Claude Code without a
+ * An agent's own shell that names no session (AGY, Copilot CLI, Cursor, OpenCode or Claude Code without a
  * session variable): `inbox call` writes as that agent, by name, so the window never takes its post for a script's
  * (`inboxSessionlessSend`) and passes a reply over it. A plain shell (a script, a hook, cron) is still nobody.
  */
 test("the agent marker a shell with no session carries names its sender; with two, the one inside Claude Code; none names nobody", () => {
-  expect(inboxShellAgentOf({ GEMINI_CLI: "1" })).toEqual({ name: "Gemini CLI" });
+  expect(inboxShellAgentOf({ GEMINI_CLI: "1" })).toEqual({ name: "AGY" });
   expect(inboxShellAgentOf({ COPILOT_CLI: "1" })).toEqual({ name: "Copilot CLI" });
   expect(inboxShellAgentOf({ CURSOR_AGENT: "1" })).toEqual({ name: "Cursor" });
   expect(inboxShellAgentOf({ CLAUDECODE: "1" })).toEqual({ name: "Claude Code", host: "claude-code" });
   expect(inboxShellAgentOf({ OPENCODE: "1" })).toEqual({ name: "OpenCode", host: "opencode" });
   expect(inboxShellAgentOf({})).toBeNull();
-  // Gemini CLI started from a Claude Code with the mod off: Gemini's own post.
-  expect(inboxShellAgentOf({ CLAUDECODE: "1", GEMINI_CLI: "1" })).toEqual({ name: "Gemini CLI" });
+  // AGY started from a Claude Code with the mod off: AGY's own post.
+  expect(inboxShellAgentOf({ CLAUDECODE: "1", GEMINI_CLI: "1" })).toEqual({ name: "AGY" });
   expect(inboxShellAgentOf({ CLAUDECODE: "1", OPENCODE: "1" })).toEqual({ name: "OpenCode", host: "opencode" });
 });
 
-test("send_message from a Gemini CLI shell carries its name; from a plain shell, no name and no host; a read carries neither", async () => {
+test("send_message from an AGY shell carries its name; from a plain shell, no name and no host; a read carries neither", async () => {
   const bodies: { name: string; arguments: Record<string, unknown> }[] = [];
   const stub = Bun.serve({
     port: 0,
@@ -66,7 +66,7 @@ test("send_message from a Gemini CLI shell carries its name; from a plain shell,
     await run({}, "send_message", send);
     await run({ GEMINI_CLI: "1" }, "read_thread", JSON.stringify({ thread_id: "msg_01M4H6G73M9H3Z32T859E72DPY" }));
     expect(bodies.map((b) => [b.name, b.arguments.agent_name ?? null, b.arguments.agent_host ?? null, b.arguments.agent_session ?? null])).toEqual([
-      ["send_message", "Gemini CLI", null, null],
+      ["send_message", "AGY", null, null],
       ["send_message", null, null, null],
       ["read_thread", null, null, null],
     ]);

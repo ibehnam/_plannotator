@@ -85,6 +85,6 @@ test.skipIf(!hasDom)('one computer only: no computer is named and no tag carries
 
 test.skipIf(!hasDom)('an agent named by its host id reads by its product name', () => {
   draw(spanning);
-  expect(text('mcp-1')).toContain('Gemini CLI');
+  expect(text('mcp-1')).toContain('AGY');
   expect(text('mcp-1')).not.toContain('gemini');
 });

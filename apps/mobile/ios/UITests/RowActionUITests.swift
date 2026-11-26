@@ -79,10 +79,10 @@ final class RowActionUITests: XCTestCase {
     XCTAssertTrue(text(app, "Archived").waitForExistence(timeout: 5))
     XCTAssertTrue(text(app, "Onboarding copy").exists, "the toast names the row")
     shot("03-archived-toast")
-    XCTAssertFalse(row(app, "Onboarding copy, Gemini CLI").exists, "out of the list")
+    XCTAssertFalse(row(app, "Onboarding copy, AGY").exists, "out of the list")
     XCTAssertTrue(header(app, "Waiting on you").label.hasPrefix("Waiting on you, 1"))
     app.buttons["Undo"].tap()
-    XCTAssertTrue(row(app, "Onboarding copy, Gemini CLI").waitForExistence(timeout: 5))
+    XCTAssertTrue(row(app, "Onboarding copy, AGY").waitForExistence(timeout: 5))
     XCTAssertTrue(header(app, "Waiting on you").label.hasPrefix("Waiting on you, 2"))
     XCTAssertFalse(app.buttons["Undo"].exists, "used once")
   }
