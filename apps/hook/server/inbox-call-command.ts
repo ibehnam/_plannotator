@@ -81,7 +81,7 @@ const SESSIONLESS_HOSTS: readonly { variable: string; name: string; host?: strin
   { variable: "OMPCODE", name: "Oh My Pi", host: "pi" },
   { variable: "QWEN_CODE", name: "Qwen Code", host: "qwen" },
   { variable: "OPENCODE", name: "OpenCode", host: "opencode" },
-  { variable: "GEMINI_CLI", name: "Gemini CLI" },
+  { variable: "GEMINI_CLI", name: "AGY" },
   { variable: "COPILOT_CLI", name: "Copilot CLI" },
   { variable: "CURSOR_AGENT", name: "Cursor" },
   { variable: "DSH_SHELL", name: "DeepSeek Harness", host: "dsh" },
@@ -270,7 +270,7 @@ export async function runInboxCallCommand(argv: readonly string[], deps: CallCom
 
   // With no project_path, the session's own project (its host's PLANNOTATOR_SESSION_PROJECT), wherever the shell has cd'd to.
   const call = fillInboxToolArguments({ method: "tools/call", params: { name: parsed.action, arguments: input.args } }, deps.cwd, null, caller.caller, null, inboxSessionProjectFromEnv(deps.env));
-  // An agent's own shell that names no session (Gemini CLI, Copilot CLI, Cursor…): its message carries that agent's name.
+  // An agent's own shell that names no session (AGY, Copilot CLI, Cursor…): its message carries that agent's name.
   const shellAgent = caller.caller === null && AUTHOR_TOOLS.has(parsed.action) ? inboxShellAgentOf(deps.env) : null;
   if (shellAgent) {
     const filled = call.params!.arguments as Record<string, unknown>;

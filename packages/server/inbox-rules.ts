@@ -67,7 +67,7 @@ export function inboxRulesModel(config: PlannotatorConfig, wakes: Wakes, deliver
     reminder_dropped: mcpText?.custom != null ? sent.filter(([, fit]) => !fit.reminder).map(([tier]) => tier) : [],
   };
   if (!delivery) return { shared, runtimes, room: { shared: sharedRoom, runtimes: room }, dropped, mcp };
-  // The note agents other than Claude Code, Pi and OpenCode are MCP clients of the `other` room (Codex, Gemini CLI,
+  // The note agents other than Claude Code, Pi and OpenCode are MCP clients of the `other` room (Codex, AGY,
   // Qwen Code): connected through MCP, they read the shared rules in the server instructions whenever they fit there.
   const mcpCarries = mcpText?.rules != null && inboxMcpSent(mcpText, "other").rules;
   const unsent: InboxRulesUnsent[] = [];

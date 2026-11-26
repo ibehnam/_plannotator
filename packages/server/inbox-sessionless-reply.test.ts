@@ -7,7 +7,7 @@
  * is the Inbox's usual handling of a reply to that message. The failures these guard:
  *   - the reply left for the script while the session that wrote is live (and its poll never handing it);
  *   - the session that wrote having ended, and the reply not following that session's ended flow;
- *   - a sender with a session id and no host (a stdio shim's `ses_…` agent: Cursor, Gemini CLI…) treated as a
+ *   - a sender with a session id and no host (a stdio shim's `ses_…` agent: Cursor, AGY…) treated as a
  *     script: its reply handed to the Claude Code session, or settled by that session's read so its `unread` goes;
  *   - a thread no session wrote in changing at all.
  * Proved on the Inbox's own pieces (store, live sessions) and the window's own choice (`sendTargetsOf`) with no server
@@ -130,11 +130,11 @@ describe("a script's post does not steal the thread", () => {
     expect(w.store.readSettles(sent, "ses_shim1")).toBe(true);
   });
 
-  test("an agent's shell the CLI names (Gemini CLI: a name, no session, no host) asks while the session that wrote is live: the reply is owed to it, as on main", async () => {
+  test("an agent's shell the CLI names (AGY: a name, no session, no host) asks while the session that wrote is live: the reply is owed to it, as on main", async () => {
     const w = world();
     await w.poll("ses-ops");
     const first = w.tool("ses-ops", "Started.");
-    const asked = w.store.sendMessage({ project_id: first.project_id, author: { kind: "agent", host: null, session: null, name: "Gemini CLI" }, body: "Which queue should I drain first?", reply_to: first.id }).message;
+    const asked = w.store.sendMessage({ project_id: first.project_id, author: { kind: "agent", host: null, session: null, name: "AGY" }, body: "Which queue should I drain first?", reply_to: first.id }).message;
     const sent = w.reply(first.thread_id, "The billing queue.");
     expect(sent.reply_to).toBe(asked.id);
     expect(sent.to).toBeUndefined();

@@ -256,8 +256,8 @@ describe("a script's post does not take the words from the session that wrote (n
     expect(inboxAskingMessage(m, statesOf, false)?.id).toBe('msg_s2');
   });
 
-  test("an agent's shell the CLI names (Gemini CLI: a name, no session, no host) keeps it, as before; a nameless one is a script", () => {
-    const gemini = { ...script('msg_g'), author: { kind: 'agent', host: null, session: null, name: 'Gemini CLI' } } as unknown as InboxMessageWire;
+  test("an agent's shell the CLI names (AGY: a name, no session, no host) keeps it, as before; a nameless one is a script", () => {
+    const gemini = { ...script('msg_g'), author: { kind: 'agent', host: null, session: null, name: 'AGY' } } as unknown as InboxMessageWire;
     const m = [message('msg_a', 'ses_a', []), gemini];
     expect(wordsMessage(thread(m)).id).toBe('msg_g');
     expect(inboxAskingMessage(m, statesOf, false)?.id).toBe('msg_g');

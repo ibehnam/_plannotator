@@ -292,16 +292,16 @@
         {
           "id": "ses_old",
           "host": "gemini",
-          "label": "Gemini CLI",
+          "label": "AGY",
           "full": null,
-          "agent": "Gemini CLI",
+          "agent": "AGY",
           "detail": "storefront · idle · since T(2026-11-23T03:00:00.000Z)",
-          "group": "Gemini CLI",
+          "group": "AGY",
           "owner": false,
           "wakes": true,
           "taggable": false,
           "project": "storefront",
-          "picked": "Tagged Gemini CLI. It doesn't own this thread; it gets your reply and a pointer to this thread."
+          "picked": "Tagged AGY. It doesn't own this thread; it gets your reply and a pointer to this thread."
         }
       ],
       "send": {
@@ -317,7 +317,7 @@
           {
             "host": "gemini",
             "session": "ses_old",
-            "label": "Gemini CLI"
+            "label": "AGY"
           },
           {
             "host": "codex",

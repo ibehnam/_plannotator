@@ -66,14 +66,14 @@ function computerOf(model: FarTaggableModel, session: FarTaggable): string | nul
 
 /** The person's name for an agent: an MCP agent's own name, else its host's, else "An agent". */
 export function agentName(host: string | null | undefined, name?: string | null): string {
-  // An agent that named itself by its host's id ("gemini") reads by its product's name ("Gemini CLI").
+  // An agent that named itself by its host's id ("gemini") reads by its product's name ("AGY").
   if (name) return knownAgentLabel(name) ?? name;
   // Own keys only: a host string like "constructor" is its own name, never Object's.
   if (host) return Object.hasOwn(INBOX_HOST_NAMES, host) ? INBOX_HOST_NAMES[host]! : (knownAgentLabel(host) ?? host);
   return 'An agent';
 }
 
-/** The product name of a known agent id in any case ("gemini" → "Gemini CLI"), else null. */
+/** The product name of a known agent id in any case ("gemini" → "AGY"), else null. */
 function knownAgentLabel(id: string): string | null {
   const key = id.toLowerCase();
   if (Object.hasOwn(INBOX_AGENT_LABELS, key)) return INBOX_AGENT_LABELS[key as keyof typeof INBOX_AGENT_LABELS] ?? null;

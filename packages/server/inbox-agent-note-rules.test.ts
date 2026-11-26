@@ -458,7 +458,7 @@ describe("each agent gets its rules exactly once", () => {
     }
   });
 
-  // Codex and Gemini CLI connected through MCP: the file the agent reads, found with ITS environment, then the
+  // Codex and AGY connected through MCP: the file the agent reads, found with ITS environment, then the
   // instructions one `initialize` on `/mcp` gets (inbox.ts: `inboxReminder` is resolveInboxMcpReminder(config.json),
   // and inbox-mcp.ts builds them for the client's tier). The Inbox cannot tell which file a connecting agent reads
   // (Codex starts its MCP server with a cleared environment, so no CODEX_HOME reaches the shim), so the instructions
@@ -596,7 +596,7 @@ describe("Settings says who does not get them", () => {
     install();
     const notes = noteRulesStates(dataDir, e, shared())!;
     const on = { "claude-code": true, pi: true, opencode: true };
-    // Codex and Gemini CLI with no note: "Not sent" while not connected through MCP, nothing for the one that is.
+    // Codex and AGY with no note: "Not sent" while not connected through MCP, nothing for the one that is.
     expect(inboxRulesModel(shared(), wakes, { notes, on }).unsent?.map((u) => u.agent)).toEqual(["codex", "gemini"]);
     expect(inboxRulesModel(shared(), wakes, { notes, on, mcp: { gemini: true } }).unsent?.map((u) => u.agent)).toEqual(["codex"]);
     // The reminder off everywhere: the MCP instructions carry nothing of the person's, so the line is back.
