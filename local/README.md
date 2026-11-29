@@ -183,7 +183,7 @@ route; that suite, `tests/parity/vendor-parity.test.ts` and the route's own Pi s
   releases came after it.
 - `plannotator-rebuild --replay` (or `--to TAG`): replays `mine` onto the newest release, syncs the
   tree with its Git data to the build host's `~/.cache/plannotator-build/src`, builds it with
-  upstream's CI recipe, runs `bun run typecheck`, the Pi extension's vendor step and forty-seven
+  upstream's CI recipe, runs `bun run typecheck`, the Pi extension's vendor step and forty-eight
   suites in upstream's test sandbox, each test allowed 30 s, since the build host scans each new
   executable at its first exec. `--full` runs upstream's whole unit suite on `mine` and on the
   release's own checkout instead, and stops only on a test that fails on `mine` and passes on the

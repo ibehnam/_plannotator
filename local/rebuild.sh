@@ -47,6 +47,7 @@ suites=(
   packages/core/html-anchor.test.ts
   packages/ui/utils/parser.test.ts
   packages/ui/components/html-viewer/HtmlViewer.reopenComment.test.tsx
+  packages/ui/components/html-viewer/bridgeCollapsedRange.test.ts
   packages/editor/hooks/useDocumentHistory.test.tsx
   packages/editor/frameStorage.test.ts
   packages/ui/components/html-viewer/sandboxShim.test.ts
