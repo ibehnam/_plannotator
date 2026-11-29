@@ -347,7 +347,9 @@ build() {
     printf '%s\n' "${suites[@]}" | on_host 2400 test
   fi
   mkdir -p "$(dirname "$staged")"
-  gtimeout 300 rsync -a "$BUILD_HOST:$root/out/plannotator" "$staged"
+  # -I: rsync's quick check skips a file of the same size and the same whole-second mtime, which
+  # would leave an earlier build staged; the build that just finished is copied whatever its date.
+  gtimeout 300 rsync -a -I "$BUILD_HOST:$root/out/plannotator" "$staged"
   [[ $("$staged" --version) == "plannotator $version" ]] || die "the staged binary does not report $version"
   echo "staged: $staged ($version)"
 }
