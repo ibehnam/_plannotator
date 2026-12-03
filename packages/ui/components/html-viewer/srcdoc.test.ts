@@ -3035,7 +3035,7 @@ describe.if(hasDom)("bridge theme handler (DOM)", () => {
     const edge = document.querySelector<HTMLElement>("#edge")!;
     const sliver = document.querySelector<HTMLElement>("#sliver")!;
     await withLayout(async () => {
-      // A point at the exact left edge clamps to the 29px inset and stays
+      // A point at the exact left edge clamps to the 12px inset and stays
       // associated with its (40px-wide) target.
       edge.getBoundingClientRect = () => rectOf(0, 40, 40, 40);
       postBridge({
@@ -3048,13 +3048,13 @@ describe.if(hasDom)("bridge theme handler (DOM)", () => {
       await flushOverlay();
       const clamped = markersFor("edge-ann");
       expect(clamped.length).toBe(1);
-      expect(clamped[0]!.style.left).toBe("29px");
+      expect(clamped[0]!.style.left).toBe("12px");
       expect(clamped[0]!.style.top).toBe("60px");
 
       // A fully visible 4px corner sliver still gets its marker: viewport
       // edges CLAMP, never omit (per the contract only clip-container
       // detachment omits). The raw point (2,4) sits inside the visible rect,
-      // so association holds and the 29px inset is rendering-only. The old
+      // so association holds and the 12px inset is rendering-only. The old
       // behavior measured association AFTER clamping, creating a dead band
       // where fully visible edge-flush elements lost their markers.
       sliver.getBoundingClientRect = () => rectOf(0, 2, 4, 4);
@@ -3068,8 +3068,8 @@ describe.if(hasDom)("bridge theme handler (DOM)", () => {
       await flushOverlay();
       const sliverMarkers = markersFor("sliver-ann");
       expect(sliverMarkers.length).toBe(1);
-      expect(sliverMarkers[0]!.style.left).toBe("29px");
-      expect(sliverMarkers[0]!.style.top).toBe("29px");
+      expect(sliverMarkers[0]!.style.left).toBe("12px");
+      expect(sliverMarkers[0]!.style.top).toBe("12px");
     });
     postBridge({ type: "plannotator-bridge-clear-marks" });
     document.body.replaceChildren();
@@ -3095,20 +3095,20 @@ describe.if(hasDom)("bridge theme handler (DOM)", () => {
         });
         await flushOverlay();
       }
-      // Same rounded point (125,125): the group spreads by 12.5px steps,
+      // Same rounded point (125,125): the group spreads by 10px steps,
       // centered on the shared point, ordered by comment number.
       const one = markersFor("co-1");
       const two = markersFor("co-2");
       expect(one.length).toBe(1);
       expect(two.length).toBe(1);
-      expect(one[0]!.style.left).toBe("118.75px");
-      expect(two[0]!.style.left).toBe("131.25px");
+      expect(one[0]!.style.left).toBe("120px");
+      expect(two[0]!.style.left).toBe("130px");
       expect(one[0]!.style.top).toBe("125px");
       expect(two[0]!.style.top).toBe("125px");
       // Deterministic: a re-render yields identical placement.
       postBridge({ type: "plannotator-bridge-sync-annotations", annotations: [] });
-      expect(markersFor("co-1")[0]!.style.left).toBe("118.75px");
-      expect(markersFor("co-2")[0]!.style.left).toBe("131.25px");
+      expect(markersFor("co-1")[0]!.style.left).toBe("120px");
+      expect(markersFor("co-2")[0]!.style.left).toBe("130px");
     });
     postBridge({ type: "plannotator-bridge-clear-marks" });
     document.body.replaceChildren();
@@ -5109,13 +5109,75 @@ describe.if(hasDom)("bridge theme handler (DOM)", () => {
       postBridge({ type: "plannotator-bridge-sync-annotations", annotations: [] });
       const dedupMarkers = markersFor("dedup-vis");
       expect(dedupMarkers.length).toBe(1);
-      // The SECOND target's point (x 0.75 -> 150px) survived; y 25 clamps
-      // to the 29px viewport inset (rendering-only clamp).
+      // The SECOND target's point (x 0.75 -> 150px, y 25px) survived.
       expect(dedupMarkers[0]!.style.left).toBe("150px");
-      expect(dedupMarkers[0]!.style.top).toBe("29px");
+      expect(dedupMarkers[0]!.style.top).toBe("25px");
     });
     postBridge({ type: "plannotator-bridge-clear-marks" });
     document.body.replaceChildren();
+  });
+
+  test("create-mark after selection-clear still paints the exact selection, and markers stay compact and translucent", async () => {
+    document.body.innerHTML = [
+      '<p id="p1-0">Figure 1 shows both earlier.</p>',
+      '<div class="page">',
+      '<span id="p2-83">Figure</span>',
+      '<a href="#d-fig"><span id="p2-84"> 1</span></a>',
+      '<span id="p2-85"> shows both for </span>',
+      "</div>",
+    ].join("");
+    postBridge({ type: "plannotator-bridge-set-vim-mode", enabled: false });
+    postBridge({ type: "plannotator-bridge-set-input-method", method: "drag" });
+    const received: Record<string, unknown>[] = [];
+    const listener = (event: MessageEvent) => {
+      const data = bridgeMessageData(event);
+      if (data && typeof data.type === "string") received.push(data);
+    };
+    window.addEventListener("message", listener);
+    try {
+      const s83 = document.getElementById("p2-83")!;
+      const s85 = document.getElementById("p2-85")!;
+      const range = document.createRange();
+      range.setStart(s83.firstChild!, 0);
+      range.setEnd(s85.firstChild!, 11);
+      window.getSelection()!.removeAllRanges();
+      window.getSelection()!.addRange(range);
+      s83.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, cancelable: true }));
+      const sel = await waitUntil("the selection message", () =>
+        received.find((m) => m.type === "plannotator-bridge-selection"),
+      );
+      expect(sel.text).toBe("Figure 1 shows both");
+
+      // User scrolls or clicks in the page while composing: pendingSelection clears,
+      // while the parent keeps the composer open and then sends create-mark.
+      window.getSelection()!.removeAllRanges();
+      document.body.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, cancelable: true }));
+      await waitUntil("selection-clear", () =>
+        received.some((m) => m.type === "plannotator-bridge-selection-clear"),
+      );
+
+      postBridge({
+        type: "plannotator-bridge-create-mark",
+        id: "fig1-after-clear",
+        annotationType: "comment",
+        originalText: "Figure 1 shows both",
+        textPosition: sel.textPosition,
+      });
+      await flushOverlay();
+      const ranges = committedRanges("fig1-after-clear");
+      expect(ranges.length).toBe(1);
+      expect(ranges[0]!.toString()).toBe("Figure 1 shows both");
+      expect(ranges[0]!.startContainer).toBe(s83.firstChild);
+      const markers = markersFor("fig1-after-clear");
+      expect(markers.length).toBe(1);
+      expect(markers[0]!.hasAttribute("data-pn-range")).toBe(true);
+      expect(BRIDGE_SCRIPT).toContain("width: 16px; height: 16px;");
+      expect(BRIDGE_SCRIPT).toContain("fill-opacity: 0.28;");
+    } finally {
+      window.removeEventListener("message", listener);
+      postBridge({ type: "plannotator-bridge-clear-marks" });
+      document.body.replaceChildren();
+    }
   });
 
   // --- Local-site link navigation -----------------------------------------

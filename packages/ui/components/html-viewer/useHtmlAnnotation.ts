@@ -788,6 +788,18 @@ export function useHtmlAnnotation({
   const pendingContextRef = useRef<HtmlElementContext | null>(null);
   // Where the pending text selection stands, with its quote (positionOn).
   const pendingPositionRef = useRef<{ text: string; position: HtmlTextPosition } | null>(null);
+  type CapturedHtmlSource = {
+    text: string;
+    anchor?: HtmlElementAnchor;
+    context?: HtmlElementContext;
+    position?: HtmlTextPosition;
+  };
+  const capturePendingSource = (text: string): CapturedHtmlSource => ({
+    text,
+    anchor: pendingAnchorRef.current ?? undefined,
+    context: pendingContextRef.current ?? undefined,
+    position: positionOn(pendingPositionRef.current, text),
+  });
   // The pending selection's target key (its draft's key), and the element it
   // pinned, which becomes a composer's primary target and arms multi-select
   // whichever way the composer opens (directly, or from the toolbar).
@@ -943,8 +955,9 @@ export function useHtmlAnnotation({
         pendingTextRef.current = next.text;
         pendingAnchorRef.current = next.anchor;
         pendingContextRef.current = next.context ?? null;
+        const promoted: CapturedHtmlSource = { text: next.text, anchor: next.anchor ?? undefined, context: next.context };
         setCommentPopover((prev) =>
-          prev ? { ...prev, contextText: next.text, selectedText: next.text } : prev,
+          prev ? { ...prev, contextText: next.text, selectedText: next.text, source: promoted } : prev,
         );
       }
       setDraftTargets(remaining);
@@ -1154,7 +1167,7 @@ export function useHtmlAnnotation({
           return;
         }
         if (action === "labelPicker") {
-          setQuickLabelPicker({ anchorEl: anchor });
+          setQuickLabelPicker({ anchorEl: anchor, source: capturePendingSource(message.text) });
           return;
         }
         if (action === "composer") {
@@ -1385,6 +1398,23 @@ export function useHtmlAnnotation({
     }
   }, [selectedAnnotationId, post, scrollBehavior]);
 
+  const postCreateMark = useCallback(
+    (id: string, annotationType: "comment" | "deletion", source: CapturedHtmlSource, additionalTargets?: HtmlAnnotationTarget[]) => {
+      const additionalAnchors = (additionalTargets ?? []).map((t) => t.anchor).filter((a): a is HtmlElementAnchor => !!a);
+      post({
+        type: `${PREFIX}create-mark`,
+        id,
+        annotationType,
+        originalText: source.text,
+        ...(source.anchor ? { anchor: source.anchor } : {}),
+        ...(additionalAnchors.length ? { additionalAnchors } : {}),
+        ...(structuralAnchorsRef.current ? { structural: true } : {}),
+        ...(source.position ? { textPosition: source.position } : {}),
+      });
+    },
+    [post],
+  );
+
   const handleAnnotate = useCallback(
     (type: AnnotationType) => {
       if (!enabledRef.current) return;
@@ -1393,8 +1423,8 @@ export function useHtmlAnnotation({
 
       const id = nextHtmlAnnId();
       mintedIdsRef.current.add(id);
-      const position = positionOn(pendingPositionRef.current, text);
-      post({ type: `${PREFIX}create-mark`, id, annotationType: "deletion", ...(position ? { textPosition: position } : {}) });
+      const source = capturePendingSource(text);
+      postCreateMark(id, "deletion", source);
       onAddRef.current?.({
         id,
         blockId: "",
@@ -1404,9 +1434,9 @@ export function useHtmlAnnotation({
         originalText: text,
         author: getIdentity(),
         createdA: Date.now(),
-        htmlAnchor: pendingAnchorRef.current ?? undefined,
-        elementContext: pendingContextRef.current ?? undefined,
-        ...(position ? { htmlTextPosition: position } : {}),
+        htmlAnchor: source.anchor,
+        elementContext: source.context,
+        ...(source.position ? { htmlTextPosition: source.position } : {}),
       });
 
       setToolbarState(null);
@@ -1442,6 +1472,7 @@ export function useHtmlAnnotation({
         anchorEl,
         contextText: text,
         selectedText: text,
+        source: capturePendingSource(text),
         // A reopened comment holds the host's words, under its own key so no
         // older draft of the same pin and quote takes their place.
         ...(reopen ? { initialText: reopen.text } : options.initialText !== undefined ? { initialText: options.initialText } : {}),
@@ -1477,10 +1508,12 @@ export function useHtmlAnnotation({
         Partial<Pick<Annotation, "images" | "mentions" | "isQuickLabel" | "quickLabelTip">>,
     ) => {
       if (!enabledRef.current) return;
-      // Prefer the text captured when the popover opened — it can't be clobbered by
+      const captured = commentPopoverRef.current?.source as CapturedHtmlSource | undefined;
+      // Prefer the target captured when the popover opened — it can't be clobbered by
       // a later selection change or clear while the user is composing the comment.
-      const text = commentPopoverRef.current?.selectedText || pendingTextRef.current;
+      const text = commentPopoverRef.current?.selectedText || captured?.text || pendingTextRef.current;
       if (!text) return;
+      const source: CapturedHtmlSource = captured?.text === text ? captured : capturePendingSource(text);
 
       // Multi-select: everything past the primary rides on the SAME comment.
       const targets = draftTargetsRef.current;
@@ -1496,8 +1529,7 @@ export function useHtmlAnnotation({
 
       const id = nextHtmlAnnId();
       mintedIdsRef.current.add(id);
-      const position = positionOn(pendingPositionRef.current, text);
-      post({ type: `${PREFIX}create-mark`, id, annotationType: "comment", ...(position ? { textPosition: position } : {}) });
+      postCreateMark(id, "comment", source, additionalTargets);
       onAddRef.current?.({
         id,
         blockId: "",
@@ -1508,10 +1540,10 @@ export function useHtmlAnnotation({
         author: getIdentity(),
         createdA: Date.now(),
         ...body,
-        htmlAnchor: pendingAnchorRef.current ?? undefined,
-        elementContext: pendingContextRef.current ?? undefined,
+        htmlAnchor: source.anchor,
+        elementContext: source.context,
         htmlAdditionalTargets: additionalTargets,
-        ...(position ? { htmlTextPosition: position } : {}),
+        ...(source.position ? { htmlTextPosition: source.position } : {}),
       });
 
       setCommentPopover(null);
@@ -1520,7 +1552,7 @@ export function useHtmlAnnotation({
       pendingAnchorRef.current = null;
       pendingContextRef.current = null;
     },
-    [post],
+    [postCreateMark],
   );
 
   const handleCommentSubmit = useCallback(
@@ -1582,14 +1614,14 @@ export function useHtmlAnnotation({
   }, [post]);
 
   const applyQuickLabel = useCallback(
-    (label: QuickLabel, clearState: () => void) => {
+    (label: QuickLabel, clearState: () => void, captured?: CapturedHtmlSource) => {
       if (!enabledRef.current) return;
-      const text = pendingTextRef.current;
+      const text = captured?.text || pendingTextRef.current;
       if (!text) return;
+      const source: CapturedHtmlSource = captured?.text === text ? captured : capturePendingSource(text);
       const id = nextHtmlAnnId();
       mintedIdsRef.current.add(id);
-      const position = positionOn(pendingPositionRef.current, text);
-      post({ type: `${PREFIX}create-mark`, id, annotationType: "comment", ...(position ? { textPosition: position } : {}) });
+      postCreateMark(id, "comment", source);
       onAddRef.current?.({
         id,
         blockId: "",
@@ -1602,16 +1634,16 @@ export function useHtmlAnnotation({
         quickLabelTip: label.tip,
         author: getIdentity(),
         createdA: Date.now(),
-        htmlAnchor: pendingAnchorRef.current ?? undefined,
-        elementContext: pendingContextRef.current ?? undefined,
-        ...(position ? { htmlTextPosition: position } : {}),
+        htmlAnchor: source.anchor,
+        elementContext: source.context,
+        ...(source.position ? { htmlTextPosition: source.position } : {}),
       });
       clearState();
       pendingTextRef.current = "";
       pendingAnchorRef.current = null;
       pendingContextRef.current = null;
     },
-    [post],
+    [postCreateMark],
   );
 
   const handleQuickLabel = useCallback(
@@ -1620,7 +1652,8 @@ export function useHtmlAnnotation({
   );
 
   const handleFloatingQuickLabel = useCallback(
-    (label: QuickLabel) => applyQuickLabel(label, () => setQuickLabelPicker(null)),
+    (label: QuickLabel) =>
+      applyQuickLabel(label, () => setQuickLabelPicker(null), quickLabelPickerRef.current?.source as CapturedHtmlSource | undefined),
     [applyQuickLabel],
   );
 
@@ -1658,8 +1691,10 @@ export function useHtmlAnnotation({
   const peekComment = useCallback((): Annotation | null => {
     const open = commentPopoverRef.current;
     if (!enabledRef.current || !open) return null;
-    const text = open.selectedText || pendingTextRef.current;
+    const captured = open.source as CapturedHtmlSource | undefined;
+    const text = open.selectedText || captured?.text || pendingTextRef.current;
     if (!text) return null;
+    const source: CapturedHtmlSource = captured?.text === text ? captured : capturePendingSource(text);
     const targets = draftTargetsRef.current;
     const additionalTargets: HtmlAnnotationTarget[] | undefined =
       targets.length > 1
@@ -1670,7 +1705,6 @@ export function useHtmlAnnotation({
             ...(t.context ? { context: t.context } : {}),
           }))
         : undefined;
-    const position = positionOn(pendingPositionRef.current, text);
     return {
       id: "peek",
       blockId: "",
@@ -1681,10 +1715,10 @@ export function useHtmlAnnotation({
       originalText: text,
       author: getIdentity(),
       createdA: Date.now(),
-      htmlAnchor: pendingAnchorRef.current ?? undefined,
-      elementContext: pendingContextRef.current ?? undefined,
+      htmlAnchor: source.anchor,
+      elementContext: source.context,
       htmlAdditionalTargets: additionalTargets,
-      ...(position ? { htmlTextPosition: position } : {}),
+      ...(source.position ? { htmlTextPosition: source.position } : {}),
     };
   }, []);
 

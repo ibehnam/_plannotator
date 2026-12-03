@@ -675,7 +675,15 @@ ${SANDBOX_SHIM_SCRIPT}
 
   // --- Selection ---
   var pendingSelection = null;
+  var clearedSelection = null; // last non-pin text selection cleared while a composer may still be open
   var pendingRange = null; // live range for the pending selection (scroll tracking)
+  function stashClearedSelection() {
+    if (pendingSelection && pendingSelection.startContainerPath && !pendingPinEl) {
+      clearedSelection = pendingSelection;
+    }
+    pendingSelection = null;
+    pendingRange = null;
+  }
   // The pending text selection's own text, uncapped: what plain-text Copy
   // writes. Range.toString() would lose the rendered line breaks between
   // blocks and keep the source indentation.
@@ -812,8 +820,7 @@ ${SANDBOX_SHIM_SCRIPT}
       if (skipNextClear) { skipNextClear = false; return; }
       if (pendingSelection) {
         postToParent({ type: PREFIX + 'selection-clear' });
-        pendingSelection = null;
-        pendingRange = null;
+        stashClearedSelection();
         clearMultiTargets();
         clearPendingPin();
         renderAnnotationOverlay();
@@ -832,6 +839,7 @@ ${SANDBOX_SHIM_SCRIPT}
 
     var rect = range.getBoundingClientRect();
     var textPosition = extras || text.length < fullText.length ? null : textPositionOf(range, text);
+    clearedSelection = null;
     pendingRange = range;
     pendingCopyText = fullText;
     pendingSelection = {
@@ -888,8 +896,7 @@ ${SANDBOX_SHIM_SCRIPT}
       if (pendingPinViaPinpoint || pendingMultiTargets.length > 0) return;
       // Selection scrolled out of view — close the toolbar (matches markdown).
       postToParent({ type: PREFIX + 'selection-clear' });
-      pendingSelection = null;
-      pendingRange = null;
+      stashClearedSelection();
       clearPendingPin();
       renderAnnotationOverlay();
       return;
@@ -961,13 +968,25 @@ ${SANDBOX_SHIM_SCRIPT}
     if (type === PREFIX + 'create-mark') {
       var id = e.data.id;
       var annType = e.data.annotationType || 'comment';
-      if (pendingSelection) {
+      if (e.data.structural === true) structuralAnchors = true;
+      var expectedText = typeof e.data.originalText === 'string' ? e.data.originalText : '';
+      var usePending = !!(pendingSelection && (!expectedText || pendingSelection.element || pendingSelection.text === expectedText));
+      if (!usePending && clearedSelection && expectedText && clearedSelection.text === expectedText) {
+        var revived = buildPendingRange(clearedSelection);
+        if (revived && rangeAlive(revived) && (expectedText.length >= MAX_SELECTION_TEXT - 1 || sameWords(revived.toString(), expectedText))) {
+          pendingSelection = clearedSelection;
+          usePending = true;
+        }
+      }
+      clearedSelection = null;
+      if (usePending) {
         var record = null;
         // Text selections register a live range (overlay highlight); element
         // pinpoints (e.g. SVG nodes) carry no range and register the pinned
         // element with the user's selected point. The page DOM is untouched.
         if (pendingSelection.startContainerPath) {
           var committedRange = buildPendingRange(pendingSelection);
+          if (committedRange && !rangeAlive(committedRange)) committedRange = null;
           if (pendingPinEl) {
             record = ensureAnnRecord(id, annType, {
               originalText: pendingSelection.text || '',
@@ -1023,9 +1042,15 @@ ${SANDBOX_SHIM_SCRIPT}
         pendingRange = null;
         window.getSelection().removeAllRanges();
       }
-      clearMultiTargets();
-      clearPendingPin();
-      restoreVimSemanticTarget();
+      var created = findAnnRecord(id);
+      if ((!created || !created.targets.length) && (expectedText || e.data.anchor || (e.data.additionalAnchors && e.data.additionalAnchors.length))) {
+        restoreAnnotation(id, annType, expectedText, e.data.anchor, e.data.additionalAnchors, e.data.textPosition);
+      }
+      if (usePending || !pendingSelection) {
+        clearMultiTargets();
+        clearPendingPin();
+        restoreVimSemanticTarget();
+      }
       renderAnnotationOverlay();
     }
 
@@ -1068,6 +1093,7 @@ ${SANDBOX_SHIM_SCRIPT}
       annRecords = [];
       annNumbers = null; // stale synced numbers must not leak onto future records
       focusedAnnotationId = null;
+      clearedSelection = null;
       restoreFailedIds.clear();
       renderAnnotationOverlay();
     }
@@ -1100,6 +1126,7 @@ ${SANDBOX_SHIM_SCRIPT}
 
     else if (type === PREFIX + 'cancel-selection') {
       pendingSelection = null;
+      clearedSelection = null;
       pendingRange = null;
       skipNextClear = false;
       clearMultiTargets();
@@ -1244,8 +1271,7 @@ ${SANDBOX_SHIM_SCRIPT}
           // Disarm tears down every PENDING affordance; committed markers and
           // highlights stay visible, and marker buttons keep their clicks.
           if (pendingSelection) postToParent({ type: PREFIX + 'selection-clear' });
-          pendingSelection = null;
-          pendingRange = null;
+          stashClearedSelection();
           skipNextClear = false;
           clearMultiTargets();
           clearPendingPin();
@@ -1910,11 +1936,11 @@ ${SANDBOX_SHIM_SCRIPT}
   // into a fixed, pointer-transparent, shadow-rooted overlay host appended
   // to the root element (outside <body>, outside page layout). Only marker
   // buttons accept pointer input; everything else is hit-transparent.
-  var MARKER_EDGE_INSET = 29;      // full marker stays reachable at viewport edges
-  var MARKER_SPREAD_STEP = 12.5;   // horizontal step for coincident markers
-  var MARKER_SPREAD_EDGE = 28.5;   // effective edge clamp while spreading
+  var MARKER_EDGE_INSET = 12;      // full marker stays reachable at viewport edges without pushing line 1 onto line 2
+  var MARKER_SPREAD_STEP = 10;     // horizontal step for coincident markers
+  var MARKER_SPREAD_EDGE = 11.5;   // effective edge clamp while spreading
   var MARKER_ASSOC_TOLERANCE = 16; // clamped point must stay this close to the visible target
-  var MARKER_ABOVE_LIFT = 13;      // markersAbove: the bubble's tail just over the element's top edge
+  var MARKER_ABOVE_LIFT = 9;       // markersAbove: the bubble's tail just over the element's top edge
   // The host's opt-in (set-markers-above): an element's marker sits on its
   // top edge, above it, at the clicked x, so it never covers a small element
   // (a chart's bar). Where that is not shown, the clicked point, as always.
@@ -1932,11 +1958,15 @@ ${SANDBOX_SHIM_SCRIPT}
     '.pn-hl-focus { background: oklch(from var(--pn-focus-highlight, #4493f8) l c h / 0.35); box-shadow: 0 0 8px oklch(from var(--pn-focus-highlight, #4493f8) l c h / 0.4); }',
     '.pn-hl-draft { background: oklch(from var(--pn-focus-highlight, #4493f8) l c h / 0.22); }',
     '.pn-hl-hover { filter: brightness(1.25) saturate(1.1); }',
-    '.pn-marker { position: fixed; width: 25px; height: 25px; border: 0; padding: 0; margin: 0; background: transparent; transform: translate(-50%, -50%); pointer-events: auto; cursor: pointer; display: flex; align-items: center; justify-content: center; animation: pn-marker-in 0.2s ease-out both; }',
+    '.pn-marker { position: fixed; width: 16px; height: 16px; border: 0; padding: 0; margin: 0; background: transparent; transform: translate(-50%, -50%); pointer-events: auto; cursor: pointer; display: flex; align-items: center; justify-content: center; animation: pn-marker-in 0.2s ease-out backwards; }',
+    '.pn-marker[data-pn-range] { transform: translate(-35%, -78%); }',
     '.pn-marker[data-selected="true"] { transform: translate(-50%, -50%) scale(1.08); }',
-    '.pn-marker-icon { pointer-events: none; display: block; position: absolute; top: 0; left: 0; width: 100%; height: 100%; filter: drop-shadow(0 1px 3px rgba(0,0,0,.3)); }',
-    '.pn-marker-icon path { fill: var(--pn-accent, #d97757); stroke: #fff; stroke-width: 1.65; }',
-    '.pn-marker-num { pointer-events: none; position: relative; transform: translate(-0.5px, -1.5px); color: #fff; font: 700 10px/1 system-ui, -apple-system, sans-serif; user-select: none; }',
+    '.pn-marker[data-pn-range][data-selected="true"] { transform: translate(-35%, -78%) scale(1.08); }',
+    '.pn-marker-icon { pointer-events: none; display: block; position: absolute; top: 0; left: 0; width: 100%; height: 100%; }',
+    '.pn-marker-icon path { fill: var(--pn-accent, #d97757); fill-opacity: 0.28; stroke: var(--pn-accent, #d97757); stroke-opacity: 0.55; stroke-width: 1.4; transition: fill-opacity 0.12s ease, stroke-opacity 0.12s ease; }',
+    '.pn-marker-num { pointer-events: none; position: relative; transform: translate(-0.25px, -1px); color: #141414; opacity: 0.8; text-shadow: 0 0 2px rgba(255,255,255,0.92), 0 0 1px rgba(255,255,255,0.96); font: 700 8px/1 system-ui, -apple-system, sans-serif; letter-spacing: -0.02em; user-select: none; transition: opacity 0.12s ease; }',
+    '.pn-marker:hover .pn-marker-icon path, .pn-marker[data-selected="true"] .pn-marker-icon path { fill-opacity: 0.45; stroke-opacity: 0.95; }',
+    '.pn-marker:hover .pn-marker-num, .pn-marker[data-selected="true"] .pn-marker-num { opacity: 0.95; }',
     '@keyframes pn-marker-in { from { opacity: 0; } to { opacity: 1; } }',
     '@media (prefers-reduced-motion: reduce) { .pn-marker { animation: none; } }',
     ':host([data-pn-hittest]) .pn-marker, [data-plannotator-overlay-host][data-pn-hittest] .pn-marker { pointer-events: none !important; }',
@@ -3231,6 +3261,8 @@ ${SANDBOX_SHIM_SCRIPT}
       btn.style.display = 'flex';
       btn.style.left = marker.x + 'px';
       btn.style.top = marker.y + 'px';
+      if (marker.range) btn.setAttribute('data-pn-range', '');
+      else btn.removeAttribute('data-pn-range');
       btn.setAttribute('data-selected', focusedAnnotationId === marker.id ? 'true' : 'false');
       btn.setAttribute('aria-label', 'Comment ' + marker.number);
       var num = btn.querySelector('.pn-marker-num');
@@ -3365,7 +3397,7 @@ ${SANDBOX_SHIM_SCRIPT}
               );
             }
             if (rangePlaced) {
-              markers.push({ key: markerKey, id: record.id, number: number, x: rangePlaced.x, y: rangePlaced.y });
+              markers.push({ key: markerKey, id: record.id, number: number, x: rangePlaced.x, y: rangePlaced.y, range: true });
             } else {
               markers.push({ key: markerKey, id: record.id, number: number, hidden: true });
             }
@@ -4598,6 +4630,7 @@ ${SANDBOX_SHIM_SCRIPT}
       if (!pendingMultiTargets.length) {
         // Last target gone — the draft is cancelled.
         pendingSelection = null;
+        clearedSelection = null;
         pendingRange = null;
         skipNextClear = false;
         clearMultiTargets();
@@ -4866,6 +4899,7 @@ ${SANDBOX_SHIM_SCRIPT}
     var elText = elementTargetText(el, pinpointHoverLabel(el));
     var r = el.getBoundingClientRect();
     pendingSelection = { element: true };
+    clearedSelection = null;
     pendingRange = null;
     skipNextClear = true; // don't let this click's mouseup clear the toolbar we just opened
     postToParent({ type: PREFIX + 'selection', text: elText,
@@ -5435,8 +5469,7 @@ ${SANDBOX_SHIM_SCRIPT}
   // annotate-exit and waits for set-annotate-mode to come back down.
   function closePendingDraft() {
     postToParent({ type: PREFIX + 'selection-clear' });
-    pendingSelection = null;
-    pendingRange = null;
+    stashClearedSelection();
     skipNextClear = false;
     clearMultiTargets();
     clearPendingPin();
@@ -6501,8 +6534,7 @@ ${SANDBOX_SHIM_SCRIPT}
     } else if (key === 'Escape') {
       if (pendingSelection) {
         postToParent({ type: PREFIX + 'selection-clear' });
-        pendingSelection = null;
-        pendingRange = null;
+        stashClearedSelection();
         restoreVimSemanticTarget();
         renderAnnotationOverlay();
         handled = true;

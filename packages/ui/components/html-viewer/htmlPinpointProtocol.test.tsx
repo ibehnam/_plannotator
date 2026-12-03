@@ -693,6 +693,31 @@ describe.if(hasDom)('pinpoint click-to-pin flow', () => {
     expect(added[0]!.htmlTextPosition).toBeUndefined();
     expect(postedToIframe.find((m) => m.type === 'plannotator-bridge-create-mark')).not.toHaveProperty('textPosition');
   });
+
+  test('saving an open comment after selection-clear or a stray drag keeps its originalText and textPosition on create-mark', async () => {
+    const added: Annotation[] = [];
+    const { postSelection, postedToIframe } = await mountViewer({ mode: 'selection', onAdd: (ann) => added.push(ann) });
+    await postSelection(bothSelection);
+    document.querySelector<HTMLButtonElement>('.annotation-toolbar button[title="Comment"]')!.click();
+    await settle();
+    await typeComment('Figure 1 comes too late');
+    // Selection scrolls out of view or collapses, then another drag happens while the composer stays open.
+    await postSelection({ type: 'plannotator-bridge-selection-clear' });
+    await postSelection({
+      type: 'plannotator-bridge-selection',
+      text: 'other words',
+      rect: { top: 40, left: 10, width: 60, height: 20 },
+      textPosition: { anchor: { selector: '#p9-1', tagName: 'span', text: 'other words' }, start: 0, end: 11 },
+    });
+    await saveComment();
+    expect(added.length).toBe(1);
+    expect(added[0]!.originalText).toBe('both');
+    expect(added[0]!.htmlTextPosition).toEqual(bothSelection.textPosition);
+    expect(postedToIframe.find((m) => m.type === 'plannotator-bridge-create-mark')).toMatchObject({
+      originalText: 'both',
+      textPosition: bothSelection.textPosition,
+    });
+  });
 });
 
 describe.if(hasDom)('ordered saved-annotation sync (placed-marker numbering)', () => {
