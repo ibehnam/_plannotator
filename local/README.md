@@ -105,6 +105,13 @@
     second. Either one, or `GEMINI_CLI` (the pre-rebrand Gemini CLI's), gives `gemini-cli`, in the chain's old place;
     `PLANNOTATOR_ORIGIN` still wins, and no marker is `claude-code` as before.
 40. That, described in the agent guides (`environment.md`, its own commit, as 5).
+41. **A comment keeps its highlight across page scroll or click, and markers stay small and translucent**
+    (`bridge-script.ts`, `useHtmlAnnotation.ts`): an open composer or label picker snapshots its selection
+    target and sends it on `create-mark`, and the bridge stashes a selection cleared by scrolling out of
+    view or clicking in the page (falling back to `restoreAnnotation` when nodes changed), so saving after
+    roaming a PDF still highlights the selected runs; `.pn-marker` shrinks from 25 px to 16 px (`12 px`
+    edge inset, superscript offset on ranges) with translucent fill (`0.28` at rest, `0.45` when selected
+    or hovered) so text beneath stays readable.
 
 `main` mirrors `upstream/main` and is never committed to.
 
@@ -148,6 +155,7 @@ files and the DOM list as the patch left them, its own suites run. Every suite b
 | 35 | `5d2c81a43` | without | `apps/hook/server/plan-review-gate` |
 | 37 | `a6328fd00` | without | `connectLine`, `connectSteps`, `agentNoteDialog`, `inbox-agents`, `inbox-agents-settings`, `inbox-agent-notes`, `uninstall`, `inbox-connect-cli`, `inbox-help` |
 | 39 | `26b527e88` | without | `detect-origin` |
+| 41 | `3519ea206` | without | `srcdoc`, `htmlPinpointProtocol` |
 
 `apps/hook/hooks/mod/plan-review-gate` passes without 35 by design: it guards upstream's mod, not the patch.
 Patches 37 and 39 were checked on 2026-11-26 (`mine` at `0edc5ab5f`, on the build host, in a scratch tree, after the
