@@ -12,6 +12,7 @@
  */
 
 import { handleCloseTabRequest } from "./close-tab";
+import { loadCommentPresetsFromEnv } from "@plannotator/shared/comment-presets";
 import { crossOriginRefusalBody, isSameOriginOrNoOrigin } from "@plannotator/shared/request-origin";
 import { likelyAppHtmlEncoding, prewarmAppHtml } from "@plannotator/shared/app-html";
 import { openPackedApp, packedAppResponse } from "@plannotator/shared/packed-app";
@@ -992,6 +993,7 @@ export async function startAnnotateServer(
                 fileFeedback: getAnnotateFileFeedbackTemplate(origin),
                 messageFeedback: getAnnotateMessageFeedbackTemplate(origin),
               },
+              ...(() => { const presets = loadCommentPresetsFromEnv(); return presets.length > 0 ? { commentPresets: presets } : {}; })(),
             });
           }
 
@@ -1062,6 +1064,7 @@ export async function startAnnotateServer(
               // The renderer needs them to linkify relative/wiki links to
               // sibling docs the same way it linkifies .md ones.
               markdownExtensions: getExtraMarkdownExtensions(),
+              ...(() => { const presets = loadCommentPresetsFromEnv(); return presets.length > 0 ? { commentPresets: presets } : {}; })(),
               // Per-document draft copies (/api/draft/document): absent means
               // the client keeps every comment in the session draft only.
               ...(annotateDrafts.documentsEnabled ? { documentDrafts: true } : {}),

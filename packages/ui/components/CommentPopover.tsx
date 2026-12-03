@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import type { ImageAttachment } from '../types';
 import { AttachmentsButton } from './AttachmentsButton';
 import { CommentCardToolsContext } from './CommentCardTools';
+import { CommentPresetsContext, commentPresetText } from '../utils/commentPresets';
 import { useHostCommentDraft } from '../hooks/useHostCommentDraft';
 import { useDraggable } from '../hooks/useDraggable';
 import { SparklesIcon } from './SparklesIcon';
@@ -254,26 +255,39 @@ export function sheetWithin(bounds: VisibleViewportBounds): CommentPopoverPositi
   return { top: bounds.bottom, left: bounds.left + (bounds.width - width) / 2, flipAbove: true, width, maxHeight: Math.max(0, bounds.height * 0.75), requiresExpanded: false };
 }
 
+const MIN_POPOVER_ROOM = 220;
+
 export function computeCommentPopoverPosition(
   anchorRect: Pick<DOMRect, 'top' | 'right' | 'bottom' | 'left' | 'width'>,
   bounds: VisibleViewportBounds,
   placement: 'below' | 'side' = 'below',
 ): CommentPopoverPosition {
-  if (placement === 'side') {
-    const width = Math.min(MAX_POPOVER_WIDTH, bounds.width);
+  const width = Math.min(MAX_POPOVER_WIDTH, bounds.width);
+  const trySide = (minRoom: number): CommentPopoverPosition | null => {
     const right = anchorRect.right + GAP * 1.75;
     const left = anchorRect.left - GAP * 1.75 - width;
     const sideLeft = right + width <= bounds.right ? right : left >= bounds.left ? left : null;
-    if (sideLeft !== null) {
-      const top = Math.max(bounds.top, Math.min(anchorRect.top, bounds.bottom - 280));
-      const maxHeight = Math.max(0, bounds.bottom - top);
-      if (maxHeight >= 280) return { top, left: sideLeft, flipAbove: false, width, maxHeight, requiresExpanded: false };
-    }
+    if (sideLeft === null) return null;
+    const top = Math.max(bounds.top, Math.min(anchorRect.top, bounds.bottom - minRoom));
+    const maxHeight = Math.max(0, bounds.bottom - top);
+    if (maxHeight < minRoom) return null;
+    return { top, left: sideLeft, flipAbove: false, width, maxHeight, requiresExpanded: false };
+  };
+  if (placement === 'side') {
+    const side = trySide(280);
+    if (side) return side;
   }
   const spaceBelow = Math.max(0, bounds.bottom - anchorRect.bottom - GAP);
   const spaceAbove = Math.max(0, anchorRect.top - bounds.top - GAP);
   const flipAbove = spaceBelow < 280 && spaceAbove > spaceBelow;
-  const width = Math.min(MAX_POPOVER_WIDTH, bounds.width);
+  const maxHeight = flipAbove ? spaceAbove : spaceBelow;
+
+  // When a tall selection leaves too little room below and above, prefer an open side margin
+  // (e.g. PDF page margins) instead of falling back to a centered dialog over the selection.
+  if (maxHeight < MIN_POPOVER_ROOM) {
+    const side = trySide(MIN_POPOVER_ROOM);
+    if (side) return side;
+  }
 
   const top = flipAbove
     ? anchorRect.top - GAP
@@ -281,7 +295,6 @@ export function computeCommentPopoverPosition(
 
   let left = anchorRect.left + anchorRect.width / 2 - width / 2;
   left = Math.max(bounds.left, Math.min(left, bounds.right - width));
-  const maxHeight = flipAbove ? spaceAbove : spaceBelow;
 
   return {
     top,
@@ -289,7 +302,7 @@ export function computeCommentPopoverPosition(
     flipAbove,
     width,
     maxHeight,
-    requiresExpanded: maxHeight < 280,
+    requiresExpanded: maxHeight < MIN_POPOVER_ROOM,
   };
 }
 
@@ -422,6 +435,9 @@ function cardAnchorRect(anchorEl: HTMLElement | null | undefined, anchorRect: DO
   const pinW = Number(anchorEl?.dataset.pinWidth);
   const pinH = Number(anchorEl?.dataset.pinHeight);
   if (own && pinW > 0 && pinH > 0) return new DOMRect(own.left - pinW / 2, own.top, pinW, pinH + 20);
+  const selW = Number(anchorEl?.dataset.selWidth);
+  const selH = Number(anchorEl?.dataset.selHeight);
+  if (own && selW > 0 && selH > 0) return new DOMRect(own.left - selW / 2, own.top, selW, selH);
   const id = anchorEl?.getAttribute('data-highlight-id') ?? anchorEl?.getAttribute('data-bind-id');
   if (!anchorEl || !id || typeof document === 'undefined' || typeof CSS === 'undefined') return own;
   const root = anchorEl.getRootNode() as Document | ShadowRoot;
@@ -483,6 +499,8 @@ export const CommentPopover: React.FC<CommentPopoverProps> = ({
   // The comment card (opt-in, `configurePlannotatorUI({ commentCard })`): read once, so a box never changes look open.
   const [card] = useState(() => allowCard && getCommentCardEnabled());
   const CardTools = useContext(CommentCardToolsContext);
+  const presets = useContext(CommentPresetsContext);
+  const [presetIndex, setPresetIndex] = useState<number | null>(null);
   const [toolsBusy, setToolsBusy] = useState(false);
   const [mode, setMode] = useState<'popover' | 'dialog'>(() =>
     prefersExpandedComposer && !card ? 'dialog' : 'popover'
@@ -592,6 +610,7 @@ export const CommentPopover: React.FC<CommentPopoverProps> = ({
     const nextDraft = draftKey ? draftStore.get(draftKey) : undefined;
     setText(nextDraft?.text ?? initialText);
     setImages(allowImages ? nextDraft?.images ?? [] : []);
+    setPresetIndex(null);
   }, [draftKey, initialText, allowImages]);
 
   useCommentDraftSync(draftKey, text, allowImages ? images : [], openedAt);
@@ -621,7 +640,7 @@ export const CommentPopover: React.FC<CommentPopoverProps> = ({
     if (mode !== 'popover' || wasDragged || card) return;
 
     const update = () => {
-      const rect = anchorEl?.getBoundingClientRect() ?? anchorRect;
+      const rect = cardAnchorRect(anchorEl, anchorRect);
       if (!rect) return;
       const bounds = within ? boundsWithin(visibleBounds, within) : visibleBounds;
       const nextPosition = computeCommentPopoverPosition(rect, bounds, placement);
@@ -961,6 +980,23 @@ export const CommentPopover: React.FC<CommentPopoverProps> = ({
   const composerListboxOpen = skillAc.menu !== null || mentionAc.menu !== null;
   const activeComposerOptionId = activeSkillOptionId ?? activeMentionOptionId;
 
+  const stepPreset = useCallback((dir: 1 | -1) => {
+    if (presets.length === 0) return;
+    const next = presetIndex === null
+      ? (dir > 0 ? 0 : presets.length - 1)
+      : (presetIndex + dir + presets.length) % presets.length;
+    const nextText = commentPresetText(presets[next]);
+    setPresetIndex(next);
+    setText(nextText);
+    requestAnimationFrame(() => {
+      const el = textareaRef.current;
+      if (el) {
+        el.focus();
+        el.selectionStart = el.selectionEnd = nextText.length;
+      }
+    });
+  }, [presets, presetIndex]);
+
   const enterSavesComment = useConfigValue('enterSavesComment');
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     // Escape during composition belongs to the IME. Leave its default alone
@@ -971,6 +1007,11 @@ export const CommentPopover: React.FC<CommentPopoverProps> = ({
     }
     if (skillAc.onKeyDown(e)) return;
     if (mentionAc.onKeyDown(e)) return;
+    if (e.key === 'Tab' && !e.metaKey && !e.ctrlKey && !e.altKey && presets.length > 0) {
+      e.preventDefault();
+      stepPreset(e.shiftKey ? -1 : 1);
+      return;
+    }
     if (e.key === 'Escape') {
       e.stopPropagation();
       // The card: one layer per Escape. Opened to full goes back small first; then it closes and keeps the words.
@@ -1001,6 +1042,49 @@ export const CommentPopover: React.FC<CommentPopoverProps> = ({
     : contextText
       ? `"${contextText.length > 50 ? contextText.slice(0, 50) + '...' : contextText}"`
       : 'Comment');
+
+  const activePreset = presetIndex !== null ? presets[presetIndex] ?? null : null;
+  const presetBar = presets.length > 0 ? (
+    <div
+      data-comment-presets="true"
+      className="flex items-center justify-between gap-1 px-3 py-1.5 border-b border-border/50 text-xs text-muted-foreground"
+    >
+      <button
+        type="button"
+        data-preset-prev="true"
+        onClick={() => stepPreset(-1)}
+        aria-label="Previous preset"
+        title="Previous preset (Shift+Tab)"
+        className="p-1 rounded hover:bg-muted text-muted-foreground hover:text-foreground transition-colors"
+        style={{ lineHeight: 1 }}
+      >
+        ‹
+      </button>
+      <button
+        type="button"
+        data-preset-label="true"
+        onClick={() => stepPreset(1)}
+        title={activePreset ? `${activePreset.label} — Tab / Shift+Tab to cycle` : 'Press Tab to cycle presets'}
+        className="truncate text-xs text-muted-foreground hover:text-foreground transition-colors"
+        style={{ flex: 1, textAlign: 'left', padding: '0 4px' }}
+      >
+        {activePreset
+          ? `${(presetIndex ?? 0) + 1}/${presets.length} · ${activePreset.label}`
+          : `Tab for presets (${presets.length})`}
+      </button>
+      <button
+        type="button"
+        data-preset-next="true"
+        onClick={() => stepPreset(1)}
+        aria-label="Next preset"
+        title="Next preset (Tab)"
+        className="p-1 rounded hover:bg-muted text-muted-foreground hover:text-foreground transition-colors"
+        style={{ lineHeight: 1 }}
+      >
+        ›
+      </button>
+    </div>
+  ) : null;
 
   // Inline colour: no new utility class reaches the guides.show viewer CSS this file is scanned into.
   const errorRow = errorText ? (
@@ -1151,6 +1235,7 @@ export const CommentPopover: React.FC<CommentPopoverProps> = ({
           {before}
           {draftConflictRow}
           {chipsRow}
+          {presetBar}
           <div className="pn-cbox-field">
             <ComposerTokenTextarea
               textareaRef={focusOnMountRef}
@@ -1317,6 +1402,7 @@ export const CommentPopover: React.FC<CommentPopoverProps> = ({
           {before}
           {draftConflictRow}
           {chipsRow}
+          {presetBar}
 
           {/* Textarea */}
           <div className={`relative px-4 py-3 min-h-0 flex-1 ${
@@ -1490,6 +1576,7 @@ export const CommentPopover: React.FC<CommentPopoverProps> = ({
       {before}
           {draftConflictRow}
       {chipsRow}
+      {presetBar}
 
       {/* Textarea */}
       <div className="relative px-3 py-2">

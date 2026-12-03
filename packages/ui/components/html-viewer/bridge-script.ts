@@ -985,7 +985,9 @@ ${SANDBOX_SHIM_SCRIPT}
         // pinpoints (e.g. SVG nodes) carry no range and register the pinned
         // element with the user's selected point. The page DOM is untouched.
         if (pendingSelection.startContainerPath) {
-          var committedRange = buildPendingRange(pendingSelection);
+          var committedRange = (pendingRange && rangeAlive(pendingRange))
+            ? pendingRange.cloneRange()
+            : buildPendingRange(pendingSelection);
           if (committedRange && !rangeAlive(committedRange)) committedRange = null;
           if (pendingPinEl) {
             record = ensureAnnRecord(id, annType, {
@@ -1257,6 +1259,31 @@ ${SANDBOX_SHIM_SCRIPT}
 
     else if (type === PREFIX + 'set-page-reports') {
       setPageReports(e.data);
+    }
+
+    else if (type === PREFIX + 'set-zoom') {
+      var nextZoom = typeof e.data.zoom === 'number' && isFinite(e.data.zoom) ? e.data.zoom : 1;
+      if (nextZoom < 0.5) nextZoom = 0.5;
+      if (nextZoom > 3) nextZoom = 3;
+      var docEl = document.documentElement;
+      if (docEl) {
+        var prevHeight = Math.max(1, docEl.scrollHeight);
+        var centerRatio = (window.scrollY + window.innerHeight / 2) / prevHeight;
+        if (docEl.getAttribute('data-pn-pdf-zoom') === '1') {
+          docEl.style.setProperty('--pn-zoom', String(nextZoom));
+          if (document.body) document.body.style.zoom = '';
+        } else if (document.body) {
+          document.body.style.zoom = nextZoom === 1 ? '' : String(nextZoom);
+        }
+        requestAnimationFrame(function () {
+          var nextHeight = Math.max(1, docEl.scrollHeight);
+          if (Math.abs(nextHeight - prevHeight) > 2) {
+            window.scrollTo(window.scrollX, Math.max(0, centerRatio * nextHeight - window.innerHeight / 2));
+          }
+          renderAnnotationOverlay();
+          reportHeight();
+        });
+      }
     }
 
     else if (type === PREFIX + 'release-focus') {
@@ -1927,6 +1954,11 @@ ${SANDBOX_SHIM_SCRIPT}
   }
   window.addEventListener('scroll', schedulePinpointReconcile, { passive: true, capture: true });
   window.addEventListener('resize', schedulePinpointReconcile, { passive: true });
+  document.addEventListener('wheel', function(e) {
+    if (!e.ctrlKey) return;
+    e.preventDefault();
+    postToParent({ type: PREFIX + 'zoom-wheel', deltaY: e.deltaY });
+  }, { passive: false, capture: true });
 
   // --- Annotation overlay: anchors are data, markers are projections ---
   // Committed annotations never write into the visited page's DOM. Durable
@@ -1936,9 +1968,10 @@ ${SANDBOX_SHIM_SCRIPT}
   // into a fixed, pointer-transparent, shadow-rooted overlay host appended
   // to the root element (outside <body>, outside page layout). Only marker
   // buttons accept pointer input; everything else is hit-transparent.
-  var MARKER_EDGE_INSET = 12;      // full marker stays reachable at viewport edges without pushing line 1 onto line 2
-  var MARKER_SPREAD_STEP = 10;     // horizontal step for coincident markers
-  var MARKER_SPREAD_EDGE = 11.5;   // effective edge clamp while spreading
+  var MARKER_EDGE_INSET = 14;      // full marker stays reachable at viewport edges without pushing line 1 onto line 2
+  var MARKER_SPREAD_STEP = 16;     // horizontal step for colliding markers (14px badge + 2px gap)
+  var MARKER_SPREAD_EDGE = 14;     // effective edge clamp while spreading
+  var MARKER_ROW_BAND = 14;        // vertical proximity within which markers share a horizontal row
   var MARKER_ASSOC_TOLERANCE = 16; // clamped point must stay this close to the visible target
   var MARKER_ABOVE_LIFT = 9;       // markersAbove: the bubble's tail just over the element's top edge
   // The host's opt-in (set-markers-above): an element's marker sits on its
@@ -1958,13 +1991,13 @@ ${SANDBOX_SHIM_SCRIPT}
     '.pn-hl-focus { background: oklch(from var(--pn-focus-highlight, #4493f8) l c h / 0.35); box-shadow: 0 0 8px oklch(from var(--pn-focus-highlight, #4493f8) l c h / 0.4); }',
     '.pn-hl-draft { background: oklch(from var(--pn-focus-highlight, #4493f8) l c h / 0.22); }',
     '.pn-hl-hover { filter: brightness(1.25) saturate(1.1); }',
-    '.pn-marker { position: fixed; width: 16px; height: 16px; border: 0; padding: 0; margin: 0; background: transparent; transform: translate(-50%, -50%); pointer-events: auto; cursor: pointer; display: flex; align-items: center; justify-content: center; animation: pn-marker-in 0.2s ease-out backwards; }',
-    '.pn-marker[data-pn-range] { transform: translate(-35%, -78%); }',
+    '.pn-marker { position: fixed; width: 14px; height: 14px; border: 0; padding: 0; margin: 0; background: transparent; transform: translate(-50%, -50%); pointer-events: auto; cursor: pointer; display: flex; align-items: center; justify-content: center; animation: pn-marker-in 0.12s ease-out backwards; }',
+    '.pn-marker[data-pn-range] { transform: translate(-100%, -100%); }',
     '.pn-marker[data-selected="true"] { transform: translate(-50%, -50%) scale(1.08); }',
-    '.pn-marker[data-pn-range][data-selected="true"] { transform: translate(-35%, -78%) scale(1.08); }',
+    '.pn-marker[data-pn-range][data-selected="true"] { transform: translate(-100%, -100%) scale(1.08); }',
     '.pn-marker-icon { pointer-events: none; display: block; position: absolute; top: 0; left: 0; width: 100%; height: 100%; }',
     '.pn-marker-icon path { fill: var(--pn-accent, #d97757); fill-opacity: 0.28; stroke: var(--pn-accent, #d97757); stroke-opacity: 0.55; stroke-width: 1.4; transition: fill-opacity 0.12s ease, stroke-opacity 0.12s ease; }',
-    '.pn-marker-num { pointer-events: none; position: relative; transform: translate(-0.25px, -1px); color: #141414; opacity: 0.8; text-shadow: 0 0 2px rgba(255,255,255,0.92), 0 0 1px rgba(255,255,255,0.96); font: 700 8px/1 system-ui, -apple-system, sans-serif; letter-spacing: -0.02em; user-select: none; transition: opacity 0.12s ease; }',
+    '.pn-marker-num { pointer-events: none; position: relative; transform: translate(-0.25px, -1px); color: #141414; opacity: 0.85; text-shadow: 0 0 2px rgba(255,255,255,0.92), 0 0 1px rgba(255,255,255,0.96); font: 700 7.5px/1 system-ui, -apple-system, sans-serif; letter-spacing: -0.02em; user-select: none; transition: opacity 0.12s ease; }',
     '.pn-marker:hover .pn-marker-icon path, .pn-marker[data-selected="true"] .pn-marker-icon path { fill-opacity: 0.45; stroke-opacity: 0.95; }',
     '.pn-marker:hover .pn-marker-num, .pn-marker[data-selected="true"] .pn-marker-num { opacity: 0.95; }',
     '@keyframes pn-marker-in { from { opacity: 0; } to { opacity: 1; } }',
@@ -3216,32 +3249,69 @@ ${SANDBOX_SHIM_SCRIPT}
   }
 
   function placeMarkers(markers) {
-    // Coincident markers (same rounded x:y) spread horizontally around the
-    // shared point, ordered deterministically by (number, id). This is a
-    // collision rule for coincident points only, not general label layout.
-    var groups = new Map();
+    // Spread coincident and near-coincident markers horizontally on the same row
+    // so no two visible badges overlap, ordered deterministically by (x, number, id).
+    var visible = [];
     var i;
     for (i = 0; i < markers.length; i++) {
-      var m = markers[i];
-      if (m.hidden) continue;
-      var key = Math.round(m.x) + ':' + Math.round(m.y);
-      var group = groups.get(key);
-      if (!group) { group = []; groups.set(key, group); }
-      group.push(m);
+      if (!markers[i].hidden) visible.push(markers[i]);
     }
-    groups.forEach(function(group) {
-      if (group.length < 2) return;
-      group.sort(function(a, b) {
+    visible.sort(function(a, b) {
+      if (Math.abs(a.y - b.y) >= MARKER_ROW_BAND) return a.y - b.y;
+      if (Math.abs(a.x - b.x) > 0.5) return a.x - b.x;
+      if (a.number !== b.number) return a.number - b.number;
+      return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+    });
+    var vw = layoutActive() ? window.innerWidth : 0;
+    var bi = 0;
+    while (bi < visible.length) {
+      var band = [visible[bi]];
+      var bandMaxY = visible[bi].y;
+      bi += 1;
+      while (bi < visible.length && visible[bi].y - bandMaxY < MARKER_ROW_BAND) {
+        band.push(visible[bi]);
+        if (visible[bi].y > bandMaxY) bandMaxY = visible[bi].y;
+        bi += 1;
+      }
+      if (band.length < 2) continue;
+      band.sort(function(a, b) {
+        if (Math.abs(a.x - b.x) > 0.5) return a.x - b.x;
         if (a.number !== b.number) return a.number - b.number;
         return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
       });
-      var vw = layoutActive() ? window.innerWidth : 0;
-      for (var gi = 0; gi < group.length; gi++) {
-        var spreadX = group[gi].x + (gi - (group.length - 1) / 2) * MARKER_SPREAD_STEP;
-        if (vw) spreadX = Math.max(MARKER_SPREAD_EDGE, Math.min(spreadX, vw - MARKER_SPREAD_EDGE));
-        group[gi].x = spreadX;
+      var clusters = [];
+      for (var ci = 0; ci < band.length; ci++) {
+        var item = band[ci];
+        clusters.push({ items: [item], sumX: item.x });
+        while (clusters.length >= 2) {
+          var rightC = clusters[clusters.length - 1];
+          var leftC = clusters[clusters.length - 2];
+          var leftEnd = (leftC.sumX / leftC.items.length) + ((leftC.items.length - 1) / 2) * MARKER_SPREAD_STEP;
+          var rightStart = (rightC.sumX / rightC.items.length) - ((rightC.items.length - 1) / 2) * MARKER_SPREAD_STEP;
+          if (rightStart - leftEnd < MARKER_SPREAD_STEP - 0.01) {
+            leftC.items = leftC.items.concat(rightC.items);
+            leftC.sumX += rightC.sumX;
+            clusters.pop();
+          } else {
+            break;
+          }
+        }
       }
-    });
+      for (var ki = 0; ki < clusters.length; ki++) {
+        var cl = clusters[ki];
+        if (cl.items.length < 2) continue;
+        var span = (cl.items.length - 1) * MARKER_SPREAD_STEP;
+        var startX = (cl.sumX / cl.items.length) - span / 2;
+        if (vw) {
+          var minX = MARKER_SPREAD_EDGE;
+          var maxStart = Math.max(minX, vw - MARKER_SPREAD_EDGE - span);
+          startX = Math.max(minX, Math.min(startX, maxStart));
+        }
+        for (var gi = 0; gi < cl.items.length; gi++) {
+          cl.items[gi].x = startX + gi * MARKER_SPREAD_STEP;
+        }
+      }
+    }
     var usedKeys = {};
     for (i = 0; i < markers.length; i++) {
       var marker = markers[i];
@@ -3393,7 +3463,7 @@ ${SANDBOX_SHIM_SCRIPT}
               rangePlaced = markerViewportPoint(
                 geometry.vis,
                 rectRight(geometry.last),
-                geometry.last.top + (geometry.last.height || 0) / 2
+                geometry.last.top
               );
             }
             if (rangePlaced) {

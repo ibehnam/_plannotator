@@ -3048,7 +3048,7 @@ describe.if(hasDom)("bridge theme handler (DOM)", () => {
       await flushOverlay();
       const clamped = markersFor("edge-ann");
       expect(clamped.length).toBe(1);
-      expect(clamped[0]!.style.left).toBe("12px");
+      expect(clamped[0]!.style.left).toBe("14px");
       expect(clamped[0]!.style.top).toBe("60px");
 
       // A fully visible 4px corner sliver still gets its marker: viewport
@@ -3068,8 +3068,8 @@ describe.if(hasDom)("bridge theme handler (DOM)", () => {
       await flushOverlay();
       const sliverMarkers = markersFor("sliver-ann");
       expect(sliverMarkers.length).toBe(1);
-      expect(sliverMarkers[0]!.style.left).toBe("12px");
-      expect(sliverMarkers[0]!.style.top).toBe("12px");
+      expect(sliverMarkers[0]!.style.left).toBe("14px");
+      expect(sliverMarkers[0]!.style.top).toBe("14px");
     });
     postBridge({ type: "plannotator-bridge-clear-marks" });
     document.body.replaceChildren();
@@ -3095,20 +3095,26 @@ describe.if(hasDom)("bridge theme handler (DOM)", () => {
         });
         await flushOverlay();
       }
-      // Same rounded point (125,125): the group spreads by 10px steps,
+      // Same rounded point (125,125): the group spreads by 16px steps (14px badge + 2px gap),
       // centered on the shared point, ordered by comment number.
       const one = markersFor("co-1");
       const two = markersFor("co-2");
       expect(one.length).toBe(1);
       expect(two.length).toBe(1);
-      expect(one[0]!.style.left).toBe("120px");
-      expect(two[0]!.style.left).toBe("130px");
+      expect(one[0]!.style.left).toBe("117px");
+      expect(two[0]!.style.left).toBe("133px");
       expect(one[0]!.style.top).toBe("125px");
       expect(two[0]!.style.top).toBe("125px");
       // Deterministic: a re-render yields identical placement.
       postBridge({ type: "plannotator-bridge-sync-annotations", annotations: [] });
-      expect(markersFor("co-1")[0]!.style.left).toBe("120px");
-      expect(markersFor("co-2")[0]!.style.left).toBe("130px");
+      expect(markersFor("co-1")[0]!.style.left).toBe("117px");
+      expect(markersFor("co-2")[0]!.style.left).toBe("133px");
+      // Near-coincident markers on the same row (e.g. ending 4px apart before/after a period) also spread without overlap.
+      b.getBoundingClientRect = () => rectOf(104, 100, 50, 50);
+      postBridge({ type: "plannotator-bridge-sync-annotations", annotations: [] });
+      const near1 = parseFloat(markersFor("co-1")[0]!.style.left);
+      const near2 = parseFloat(markersFor("co-2")[0]!.style.left);
+      expect(near2 - near1).toBe(16);
     });
     postBridge({ type: "plannotator-bridge-clear-marks" });
     document.body.replaceChildren();
@@ -4565,7 +4571,7 @@ describe.if(hasDom)("bridge theme handler (DOM)", () => {
         const longMarkers = markersFor("long-ann");
         expect(longMarkers.length).toBe(1);
         expect(longMarkers[0]!.style.left).toBe("110px");
-        expect(longMarkers[0]!.style.top).toBe("307.5px");
+        expect(longMarkers[0]!.style.top).toBe("305px");
       } finally {
         (Range.prototype as { getClientRects: typeof originalGetClientRects }).getClientRects =
           originalGetClientRects;
@@ -4657,7 +4663,7 @@ describe.if(hasDom)("bridge theme handler (DOM)", () => {
         const hugeMarkers = markersFor("huge-ann");
         expect(hugeMarkers.length).toBe(1);
         expect(hugeMarkers[0]!.style.left).toBe("110px");
-        expect(hugeMarkers[0]!.style.top).toBe("302.5px");
+        expect(hugeMarkers[0]!.style.top).toBe("300px");
       } finally {
         (Range.prototype as { getClientRects: typeof originalGetClientRects }).getClientRects =
           originalGetClientRects;
@@ -5171,7 +5177,7 @@ describe.if(hasDom)("bridge theme handler (DOM)", () => {
       const markers = markersFor("fig1-after-clear");
       expect(markers.length).toBe(1);
       expect(markers[0]!.hasAttribute("data-pn-range")).toBe(true);
-      expect(BRIDGE_SCRIPT).toContain("width: 16px; height: 16px;");
+      expect(BRIDGE_SCRIPT).toContain("width: 14px; height: 14px;");
       expect(BRIDGE_SCRIPT).toContain("fill-opacity: 0.28;");
     } finally {
       window.removeEventListener("message", listener);
@@ -5809,6 +5815,30 @@ describe.if(hasDom)("bridge start mode (the srcdoc tag)", () => {
       bridge.post({ type: "plannotator-bridge-set-annotate-mode", active: true });
       expect(bridge.cursor()).toBe(true);
       expect(bridge.click()).toEqual({ prevented: true, selections: 1 });
+    } finally {
+      bridge.frame.remove();
+    }
+  });
+
+  test("set-zoom scales PDF --pn-zoom or general HTML body zoom and pinch wheel posts zoom-wheel", () => {
+    const bridge = startBridge(undefined);
+    try {
+      const doc = bridge.frame.contentDocument!;
+      const win = bridge.frame.contentWindow!;
+      doc.documentElement.setAttribute("data-pn-pdf-zoom", "1");
+      bridge.post({ type: "plannotator-bridge-set-zoom", zoom: 1.5 });
+      expect(doc.documentElement.style.getPropertyValue("--pn-zoom")).toBe("1.5");
+      expect(doc.body.style.zoom).toBe("");
+
+      doc.documentElement.removeAttribute("data-pn-pdf-zoom");
+      bridge.post({ type: "plannotator-bridge-set-zoom", zoom: 1.4 });
+      expect(doc.body.style.zoom).toBe("1.4");
+      bridge.post({ type: "plannotator-bridge-set-zoom", zoom: 1 });
+      expect(doc.body.style.zoom).toBe("");
+
+      const wheel = Object.assign(new Event("wheel", { cancelable: true, bubbles: true }), { ctrlKey: true, deltaY: -24 });
+      doc.body.dispatchEvent(wheel);
+      expect(wheel.defaultPrevented).toBe(true);
     } finally {
       bridge.frame.remove();
     }

@@ -6,7 +6,7 @@
  * or a host that passes nothing seeing the card move at all.
  */
 import { describe, expect, test } from 'bun:test';
-import { COMMENT_CARD_WIDTH, COMMENT_CARD_WITHIN_INSET, computeCommentCardGeometry } from './CommentPopover';
+import { COMMENT_CARD_WIDTH, COMMENT_CARD_WITHIN_INSET, computeCommentCardGeometry, computeCommentPopoverPosition } from './CommentPopover';
 
 const VIEW = 900;
 /** The window less 16 px (`useVisibleViewportBounds(16)`) for a 1440 x 900 window. */
@@ -86,4 +86,19 @@ describe('comment card without a column: exactly as before', () => {
       expect(place(anchor, { ...over, within: null })).toEqual(expected);
     });
   }
+});
+
+describe('computeCommentPopoverPosition avoids overlapping tall selections', () => {
+  test('places below a multi-line selection using its full bottom edge', () => {
+    const pos = computeCommentPopoverPosition(words(300, 900, 200, 420), bounds);
+    expect(pos.requiresExpanded).toBe(false);
+    expect(pos.flipAbove).toBe(false);
+    expect(pos.top).toBe(428);
+  });
+
+  test('places beside a very tall selection in an open margin before falling back to dialog', () => {
+    const pos = computeCommentPopoverPosition(words(300, 900, 150, 760), bounds);
+    expect(pos.requiresExpanded).toBe(false);
+    expect(pos.left).toBeGreaterThanOrEqual(900);
+  });
 });

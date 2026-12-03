@@ -90,6 +90,10 @@ suites=(
   apps/hook/server/inbox-connect-cli.test.ts
   apps/hook/server/inbox-help.test.ts
   apps/hook/server/detect-origin.test.ts
+  packages/shared/comment-presets.test.ts
+  packages/ui/utils/contentZoom.test.ts
+  packages/ui/components/CommentPopover.within.test.ts
+  packages/ui/components/CommentPopover.within.dom.test.tsx
 )
 # Files upstream's sandbox refuses to run (scripts/test-sandbox.ts REFUSED).
 refused=(apps/pi-extension/inbox.test.ts tests/never-touch-the-real-inbox.test.ts)

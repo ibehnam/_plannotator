@@ -46,6 +46,8 @@ import { primeSkillCatalog, primeSkillContentsForExport } from '@plannotator/ui/
 import { Viewer, ViewerHandle } from '@plannotator/ui/components/Viewer';
 import type { AnnotationRestoreReport } from '@plannotator/ui/hooks/useAnnotationHighlighter';
 import { HtmlViewer, pageKeyClaims, type HtmlPagePlace } from '@plannotator/ui/components/html-viewer';
+import { CommentPresetsContext, normalizeCommentPresets, type CommentPreset } from '@plannotator/ui/utils/commentPresets';
+import { stepContentZoom, wheelContentZoom, zoomActionForKey, ZOOM_PAGE_KEY_CLAIMS } from '@plannotator/ui/utils/contentZoom';
 import { captureScrollAnchor, type ScrollAnchor } from '@plannotator/ui/utils/scrollAnchor';
 import { annotateSettingsShortcutRegistry, goalSetupSettingsShortcutRegistry, planReviewSettingsShortcutRegistry } from './shortcuts';
 import { MarkdownEditor, type MarkdownEditorHandle } from '@plannotator/ui/components/MarkdownEditor';
@@ -550,6 +552,31 @@ const App: React.FC = () => {
   // dictated (synthetic ⌘V) text otherwise. Remove once Chrome 157 is stable (pasteInsert.ts).
   useEffect(() => installPlainTextPaste(), []);
   const [markdown, setMarkdown] = useState(DEMO_PLAN_CONTENT);
+  const [contentZoom, setContentZoom] = useState(1);
+  const [commentPresets, setCommentPresets] = useState<CommentPreset[]>([]);
+  const handleContentZoomWheel = useCallback((deltaY: number) => {
+    setContentZoom((z) => wheelContentZoom(z, deltaY));
+  }, []);
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const action = zoomActionForKey(e);
+      if (!action) return;
+      e.preventDefault();
+      if (action === 'reset') setContentZoom(1);
+      else setContentZoom((z) => stepContentZoom(z, action === 'in' ? 1 : -1));
+    };
+    const onWheel = (e: WheelEvent) => {
+      if (!e.ctrlKey) return;
+      e.preventDefault();
+      setContentZoom((z) => wheelContentZoom(z, e.deltaY));
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    window.addEventListener('wheel', onWheel, { passive: false, capture: true });
+    return () => {
+      window.removeEventListener('keydown', onKeyDown, true);
+      window.removeEventListener('wheel', onWheel, true);
+    };
+  }, []);
   const [annotations, setAnnotations] = useState<Annotation[]>([]);
   const annotationsRef = useRef<Annotation[]>(annotations);
   useEffect(() => {
@@ -3992,11 +4019,14 @@ const App: React.FC = () => {
   // The keys pressed in an HTML page are this app's too (HtmlViewer's
   // forwardPageKeys): every Cmd chord of this surface's shortcuts, the ones its
   // help lists, is served before the page's own scripts.
-  const pageKeys = useMemo(() => pageKeyClaims(
-    goalSetupMode ? goalSetupSettingsShortcutRegistry
-      : annotateMode ? annotateSettingsShortcutRegistry
-        : planReviewSettingsShortcutRegistry,
-  ), [annotateMode, goalSetupMode]);
+  const pageKeys = useMemo(() => [
+    ...pageKeyClaims(
+      goalSetupMode ? goalSetupSettingsShortcutRegistry
+        : annotateMode ? annotateSettingsShortcutRegistry
+          : planReviewSettingsShortcutRegistry,
+    ),
+    ...ZOOM_PAGE_KEY_CLAIMS,
+  ], [annotateMode, goalSetupMode]);
 
   // The choice can arrive from config.json after mount: configStore.init()
   // runs once /api/plan answers, after the initial state was taken from the
@@ -4092,9 +4122,10 @@ const App: React.FC = () => {
         if (!res.ok) throw new Error('Not in API mode');
         return res.json();
       })
-      .then((data: { plan: string; origin?: Origin; mode?: 'annotate' | 'annotate-last' | 'annotate-folder' | 'annotate-app' | 'annotate-bundle' | 'archive' | 'goal-setup'; bundle?: unknown; goalSetup?: GoalSetupBundle; filePath?: string; appUrl?: string; targetUrl?: string; liveToken?: string; sourceInfo?: string; title?: string; sourceConverted?: boolean; sourceSave?: SourceSaveCapability; gate?: boolean; approvalNotesSupported?: boolean; clientLease?: AnnotateClientLeaseConfig; renderAs?: DocumentRenderAs; rawHtml?: string; shareHtml?: string; diffHtml?: string; convertHtml?: boolean; sharingEnabled?: boolean; shareBaseUrl?: string; pasteApiUrl?: string; repoInfo?: { display: string; branch?: string; host?: string }; previousPlan?: string | null; versionInfo?: { version: number; totalVersions: number; project: string }; liveVersions?: boolean; planRevision?: number; serverSession?: string; archivePlans?: ArchivedPlan[]; projectRoot?: string; planDir?: string; planPath?: string; planFilePath?: string; isWSL?: boolean; notion?: boolean; markdownExtensions?: string[]; documentDrafts?: boolean; serverConfig?: { displayName?: string; gitUser?: string; annotateView?: unknown; autoUpdate?: boolean; autoUpdateEnv?: boolean; updateCheck?: boolean; updateCheckEnv?: boolean }; autoUpdateNotice?: unknown; updateAvailable?: unknown; updateCheckFailing?: unknown; autoUpdateSupported?: boolean; autoUpdateActive?: boolean; recentMessages?: PickerMessage[]; agentTerminal?: AgentTerminalCapability; feedbackTemplates?: AnnotateFeedbackTemplates }) => {
+      .then((data: { plan: string; origin?: Origin; mode?: 'annotate' | 'annotate-last' | 'annotate-folder' | 'annotate-app' | 'annotate-bundle' | 'archive' | 'goal-setup'; bundle?: unknown; goalSetup?: GoalSetupBundle; filePath?: string; appUrl?: string; targetUrl?: string; liveToken?: string; sourceInfo?: string; title?: string; sourceConverted?: boolean; sourceSave?: SourceSaveCapability; gate?: boolean; approvalNotesSupported?: boolean; clientLease?: AnnotateClientLeaseConfig; renderAs?: DocumentRenderAs; rawHtml?: string; shareHtml?: string; diffHtml?: string; convertHtml?: boolean; sharingEnabled?: boolean; shareBaseUrl?: string; pasteApiUrl?: string; repoInfo?: { display: string; branch?: string; host?: string }; previousPlan?: string | null; versionInfo?: { version: number; totalVersions: number; project: string }; liveVersions?: boolean; planRevision?: number; serverSession?: string; archivePlans?: ArchivedPlan[]; projectRoot?: string; planDir?: string; planPath?: string; planFilePath?: string; isWSL?: boolean; notion?: boolean; markdownExtensions?: string[]; documentDrafts?: boolean; commentPresets?: CommentPreset[]; serverConfig?: { displayName?: string; gitUser?: string; annotateView?: unknown; autoUpdate?: boolean; autoUpdateEnv?: boolean; updateCheck?: boolean; updateCheckEnv?: boolean }; autoUpdateNotice?: unknown; updateAvailable?: unknown; updateCheckFailing?: unknown; autoUpdateSupported?: boolean; autoUpdateActive?: boolean; recentMessages?: PickerMessage[]; agentTerminal?: AgentTerminalCapability; feedbackTemplates?: AnnotateFeedbackTemplates }) => {
         // Initialize config store with server-provided values (config file > cookie > default)
         configStore.init(data.serverConfig);
+        setCommentPresets(normalizeCommentPresets(data.commentPresets));
         // Save to Notion: offered only when the server has NOTION_TOKEN and the session is local.
         setNotionAvailable(data.notion === true);
         // Stale-tab guard: every decision echoes this server's nonce.
@@ -7740,9 +7771,45 @@ const App: React.FC = () => {
     );
   }
 
+  const renderZoomControls = (className: string) => (
+    <div data-print-hide data-content-zoom-controls="true" className={className}>
+      <button
+        type="button"
+        data-zoom-out="true"
+        onClick={() => setContentZoom((z) => stepContentZoom(z, -1))}
+        aria-label="Zoom out content"
+        title="Zoom out (⌘-)"
+        className="px-1.5 py-0.5 rounded hover:bg-muted hover:text-foreground transition-colors"
+      >
+        −
+      </button>
+      <button
+        type="button"
+        data-zoom-reset="true"
+        onClick={() => setContentZoom(1)}
+        aria-label="Reset content zoom"
+        title="Reset zoom (⌘0)"
+        className="px-1.5 py-0.5 rounded hover:bg-muted hover:text-foreground tabular-nums transition-colors"
+      >
+        {Math.round(contentZoom * 100)}%
+      </button>
+      <button
+        type="button"
+        data-zoom-in="true"
+        onClick={() => setContentZoom((z) => stepContentZoom(z, 1))}
+        aria-label="Zoom in content"
+        title="Zoom in (⌘+)"
+        className="px-1.5 py-0.5 rounded hover:bg-muted hover:text-foreground transition-colors"
+      >
+        +
+      </button>
+    </div>
+  );
+
   return (
     <ThemeProvider defaultTheme="dark" manageFavicon>
       <NativeDiagramProvider>
+      <CommentPresetsContext.Provider value={commentPresets}>
       <TooltipProvider disableHoverableContent>
       <div
         ref={refCardRootRef}
@@ -8265,7 +8332,7 @@ const App: React.FC = () => {
                     inputMethod="pinpoint"
                     annotateModeActive={pagePinpoint}
                     header={htmlToolstripVisible ? (
-                      <div data-print-hide data-html-toolstrip className="w-full flex items-center justify-start px-3 py-2">
+                      <div data-print-hide data-html-toolstrip className="w-full flex items-center justify-between gap-2 px-3 py-2">
                         {isCompactTouchLayout ? (
                           <CompactAnnotationControls
                             inputMethod={effectiveInputMethod}
@@ -8281,8 +8348,11 @@ const App: React.FC = () => {
                             showHelpLink
                           />
                         )}
+                        {renderZoomControls('inline-flex items-center gap-0.5 rounded-md border border-border/60 bg-muted/40 px-1 py-0.5 text-xs text-muted-foreground shrink-0')}
                       </div>
                     ) : undefined}
+                    contentZoom={contentZoom}
+                    onZoomWheel={handleContentZoomWheel}
                     // Mod+Shift+A from inside the iframe; no Escape leaves
                     // Pinpoint (no onAnnotateModeExit), as on Markdown.
                     onAnnotateModeToggle={documentReadOnly ? undefined : toggleInputMethod}
@@ -8367,6 +8437,7 @@ const App: React.FC = () => {
                     onAddGlobalAttachment={handleAddGlobalAttachment}
                     onRemoveGlobalAttachment={handleRemoveGlobalAttachment}
                     repoInfo={repoInfo}
+                    contentZoom={contentZoom}
                     stickyActions={uiPrefs.stickyActionsEnabled && !usesDocumentScroll}
                     planDiffStats={planDiff.diffStats}
                     isPlanDiffActive={isPlanDiffActive}
@@ -8793,8 +8864,10 @@ const App: React.FC = () => {
             setShowPermissionModeSetup(false);
           }}
         />
+        {!htmlToolstripVisible && contentZoom !== 1 && renderZoomControls('fixed bottom-4 right-4 z-40 inline-flex items-center gap-0.5 rounded-md border border-border bg-popover/95 shadow-md px-1 py-0.5 text-xs text-muted-foreground')}
       </div>
       </TooltipProvider>
+      </CommentPresetsContext.Provider>
       </NativeDiagramProvider>
     </ThemeProvider>
   );

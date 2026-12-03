@@ -508,6 +508,10 @@ export interface HtmlViewerProps {
    * Absent → 1, unchanged.
    */
   frameScale?: number;
+  /** Content-only zoom factor (1 = 100%) applied inside the framed document without zooming viewer chrome. */
+  contentZoom?: number;
+  /** Pinch-to-zoom (`wheel` with `ctrlKey`) intercepted inside the iframe. */
+  onZoomWheel?: (deltaY: number) => void;
   /**
    * Opt-in: how wide the page lays out against the frame's own width, in the
    * page's pixels, reported by the bridge after it loads and whenever either
@@ -851,6 +855,8 @@ export const HtmlViewer = forwardRef<ViewerHandle, HtmlViewerProps>(
       bridgeErrorDisplay = "banner",
       onHostDraft,
       frameScale,
+      contentZoom = 1,
+      onZoomWheel,
       onContentWidth,
       onPageScrollUp,
       onPagePlace,
@@ -1273,6 +1279,7 @@ export const HtmlViewer = forwardRef<ViewerHandle, HtmlViewerProps>(
       scrollClear,
       onHostDraft: readOnly ? undefined : onHostDraft,
       frameScale,
+      onZoomWheel,
       onContentWidth,
       onPageScrollUp,
       onPagePlace,
@@ -1739,6 +1746,14 @@ export const HtmlViewer = forwardRef<ViewerHandle, HtmlViewerProps>(
       if (iframeReadyVersion === 0 || !hostNavigates) return;
       postToBridge({ type: `${PREFIX}set-host-navigates`, active: true });
     }, [iframeReadyVersion, hostNavigates]);
+
+    const lastPostedZoomRef = useRef(1);
+    useEffect(() => {
+      if (iframeReadyVersion === 0) return;
+      if (contentZoom === 1 && lastPostedZoomRef.current === 1) return;
+      lastPostedZoomRef.current = contentZoom;
+      postToBridge({ type: `${PREFIX}set-zoom`, zoom: contentZoom });
+    }, [iframeReadyVersion, contentZoom, postToBridge]);
 
     // The page reports a host's own controls read (`onContentWidth`,
     // `onPageScrollUp`, `onPagePlace`, `onPageTap`), and the scale the bridge needs to measure

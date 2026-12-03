@@ -1,6 +1,7 @@
 import { piUpdateAdvert } from "./update-advert.ts";
 import { schedulePiDailyPing } from "./daily-ping.ts";
 import { crossOriginRefusalBody, isSameOriginOrNoOrigin } from "../generated/request-origin.ts";
+import { loadCommentPresetsFromEnv } from "../generated/comment-presets.ts";
 import { randomUUID } from "node:crypto";
 import { likelyAppHtmlEncoding, prewarmAppHtml } from "../generated/app-html.ts";
 import { openPackedApp } from "../generated/packed-app.ts";
@@ -478,6 +479,7 @@ export async function startPlanReviewServer(options: {
 					repoInfo,
 					projectRoot: sessionRoot(),
 					...(notionAvailable ? { notion: true } : {}),
+					...(() => { const presets = loadCommentPresetsFromEnv(); return presets.length > 0 ? { commentPresets: presets } : {}; })(),
 					serverConfig: getServerConfig(gitUser, currentPiHost(), { cookieHost: !isRemoteSession() }),
 					...piUpdateAdvert(options.origin),
 				});

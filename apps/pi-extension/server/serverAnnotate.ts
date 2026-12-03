@@ -1,6 +1,7 @@
 import { piUpdateAdvert } from "./update-advert.ts";
 import { schedulePiDailyPing } from "./daily-ping.ts";
 import { crossOriginRefusalBody, isSameOriginOrNoOrigin } from "../generated/request-origin.ts";
+import { loadCommentPresetsFromEnv } from "../generated/comment-presets.ts";
 import { annotateDocumentRenderKind, isSecretEnvPath } from "../generated/annotatable.ts";
 import { likelyAppHtmlEncoding, prewarmAppHtml } from "../generated/app-html.ts";
 import { openPackedApp } from "../generated/packed-app.ts";
@@ -1022,6 +1023,7 @@ export async function startAnnotateServer(options: {
 						(options.origin ?? "pi") as PromptRuntime,
 					),
 				},
+				...(() => { const presets = loadCommentPresetsFromEnv(); return presets.length > 0 ? { commentPresets: presets } : {}; })(),
 			});
 		} else if (url.pathname === "/api/plan" && req.method === "GET") {
 			// Local rendered-HTML roots serve their current bytes (see
@@ -1068,6 +1070,7 @@ export async function startAnnotateServer(options: {
 				...(displayRawHtml ? { rawHtml: displayRawHtml } : {}),
 				...(diffHtml ? { diffHtml } : {}),
 				convertHtml: options.convertHtml ?? false,
+				...(() => { const presets = loadCommentPresetsFromEnv(); return presets.length > 0 ? { commentPresets: presets } : {}; })(),
 				...(annotateHistory
 					? {
 							previousPlan: annotateHistory.previousPlan,

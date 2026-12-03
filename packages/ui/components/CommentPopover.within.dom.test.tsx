@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { COMMENT_CARD_WITHIN_INSET, CommentPopover } from './CommentPopover';
+import { CommentPresetsContext } from '../utils/commentPresets';
 import { configurePlannotatorUI } from '../configure';
 import { resetCommentCardPolicy } from '../utils/commentCardPolicy';
 
@@ -81,5 +82,40 @@ describe.if(hasDom)('comment card bounds through configurePlannotatorUI', () => 
     configurePlannotatorUI({ commentCard: { pane: '.host-column' } });
     await mountInColumn();
     expect(cardLeft()).toBe(121.5);
+  });
+
+  test('Tab / Shift+Tab and stepper buttons cycle presets into the textarea', async () => {
+    host = document.createElement('div');
+    const words = document.createElement('mark');
+    words.textContent = 'selected text';
+    box(words, 200, 200, 300, 80);
+    document.body.append(words, host);
+    root = createRoot(host);
+    const presets = [
+      { label: "This is vague and out of the blue and I didn't understand it. Write better." },
+      { label: 'Drop this' },
+      { label: 'Missing overview', instruction: 'Provide a narrative overview.' },
+    ];
+    let submitted = '';
+    await act(async () => root?.render(
+      <CommentPresetsContext.Provider value={presets}>
+        <CommentPopover anchorEl={words} contextText="selected text" isGlobal={false} onSubmit={(t) => { submitted = t; }} onClose={() => {}} />
+      </CommentPresetsContext.Provider>
+    ));
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
+    const ta = document.querySelector<HTMLTextAreaElement>('textarea')!;
+    expect(document.querySelector('[data-comment-presets]')).not.toBeNull();
+    await act(async () => { ta.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true })); });
+    expect(ta.value).toBe("This is vague and out of the blue and I didn't understand it. Write better.");
+    await act(async () => { ta.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true })); });
+    expect(ta.value).toBe('Drop this');
+    await act(async () => { ta.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true })); });
+    expect(ta.value).toBe('Provide a narrative overview.');
+    await act(async () => { ta.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true, cancelable: true })); });
+    expect(ta.value).toBe('Drop this');
+    await act(async () => { document.querySelector<HTMLButtonElement>('[data-preset-prev]')!.click(); });
+    expect(ta.value).toBe("This is vague and out of the blue and I didn't understand it. Write better.");
+    await act(async () => { ta.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', metaKey: true, bubbles: true, cancelable: true })); });
+    expect(submitted).toBe("This is vague and out of the blue and I didn't understand it. Write better.");
   });
 });

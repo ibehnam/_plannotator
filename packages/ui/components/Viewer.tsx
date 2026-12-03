@@ -336,6 +336,8 @@ export interface ViewerProps {
   showDemoBadge?: boolean;
   /** Max width in px for the plan card; null removes the cap entirely. */
   maxWidth?: number | null;
+  /** Content-only zoom factor (1 = 100%) applied to the document surface without zooming chrome or popups. */
+  contentZoom?: number;
   /** Label for the copy button (default: "Copy plan") */
   copyLabel?: string;
   /**
@@ -1018,6 +1020,7 @@ export const Viewer = forwardRef<ViewerHandle, ViewerProps>(({
   planDiffBaselineTooltip,
   showDemoBadge,
   maxWidth,
+  contentZoom = 1,
   onOpenLinkedDoc,
   onOpenCodeFile,
   onOpenDiagramFile, renderExpandedDiagramFile, expandedDiagramEdition, onAskDiagramAI, diagramScrollOnSelect,
@@ -2175,6 +2178,7 @@ export const Viewer = forwardRef<ViewerHandle, ViewerProps>(({
         style={{
           WebkitTouchCallout: 'none',
           ...(vimModeActive ? { outline: 'none' } : {}),
+          ...(contentZoom !== 1 ? { zoom: contentZoom } : {}),
         } as React.CSSProperties}
       >
         {!viewerAnnotationHeader && (repoInfo || hasPreviousVersion || showDemoBadge || linkedDocInfo || archiveInfo || sourceInfo || openInAppPath) && (

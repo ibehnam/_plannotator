@@ -181,7 +181,8 @@ type BridgeMessage =
   | { type: `${typeof PREFIX}link-click`; href: string }
   | { type: `${typeof PREFIX}page-history`; delta: number }
   | ({ type: `${typeof PREFIX}page-key` } & PageKey)
-  | { type: `${typeof PREFIX}restore-draft-missing`; id: string };
+  | { type: `${typeof PREFIX}restore-draft-missing`; id: string }
+  | { type: `${typeof PREFIX}zoom-wheel`; deltaY: number };
 
 /** A key a person pressed in the page, as the link guard sends it on its port (HtmlViewer's forwardPageKeys). */
 export interface PageKey {
@@ -340,6 +341,8 @@ export interface UseHtmlAnnotationOptions {
    * (`HtmlViewer` `inline`). Default false: a point, as before.
    */
   anchorSize?: boolean;
+  /** Pinch-to-zoom (`wheel` with `ctrlKey`) intercepted inside the iframe. */
+  onZoomWheel?: (deltaY: number) => void;
 }
 
 /**
@@ -650,6 +653,10 @@ export function parseBridgeMessage(value: unknown): BridgeMessage | null {
       return typeof value.y === "number" && Number.isFinite(value.y) && Math.abs(value.y) <= 1_000_000
         ? { type: value.type, y: value.y }
         : null;
+    case `${PREFIX}zoom-wheel`:
+      return typeof value.deltaY === "number" && Number.isFinite(value.deltaY)
+        ? { type: value.type, deltaY: value.deltaY }
+        : null;
     case `${PREFIX}link-click`: {
       // The raw href of a link the framed document just swallowed. It is
       // page-controlled text, so it is bounded and screened here — the trust
@@ -724,6 +731,7 @@ export function useHtmlAnnotation({
   onPageTap,
   structuralAnchors = false,
   anchorSize = false,
+  onZoomWheel,
 }: UseHtmlAnnotationOptions): Omit<
   UseAnnotationHighlighterReturn,
   "highlighterRef" | "highlightRange" | "highlightMathElement" | "commentDrafts" | "reopenCommentDraft" | "reopenComment"
@@ -892,6 +900,9 @@ export function useHtmlAnnotation({
   onPagePlaceRef.current = onPagePlace;
   const onPageTapRef = useRef(onPageTap);
   onPageTapRef.current = onPageTap;
+  const onZoomWheelRef = useRef(onZoomWheel);
+  onZoomWheelRef.current = onZoomWheel;
+  const justMintedIdRef = useRef<string | null>(null);
   onHostDraftRef.current = onHostDraft;
   // The id of the draft the host holds, so a stale cancel cannot drop a newer one.
   const hostDraftIdRef = useRef<string | null>(null);
@@ -981,10 +992,14 @@ export function useHtmlAnnotation({
 
   // `anchorSize`: the anchor says how large its element is on screen, for a comment box that goes beside it.
   const sizeAnchor = useCallback((anchor: HTMLElement, rect: { width: number; height: number }) => {
-    if (!anchorSizeRef.current) return;
     const s = frameScaleRef.current;
-    anchor.dataset.pinWidth = String(Math.max(0, rect.width * s));
-    anchor.dataset.pinHeight = String(Math.max(0, rect.height * s));
+    const w = String(Math.max(0, rect.width * s));
+    const h = String(Math.max(0, rect.height * s));
+    anchor.dataset.selWidth = w;
+    anchor.dataset.selHeight = h;
+    if (!anchorSizeRef.current) return;
+    anchor.dataset.pinWidth = w;
+    anchor.dataset.pinHeight = h;
   }, []);
 
   const positionAnchor = useCallback(
@@ -1346,6 +1361,10 @@ export function useHtmlAnnotation({
         onPageTapRef.current?.(top + message.y * frameScaleRef.current);
       }
 
+      if (type === `${PREFIX}zoom-wheel`) {
+        onZoomWheelRef.current?.(message.deltaY);
+      }
+
       if (type === `${PREFIX}page-change`) {
         onPageChangeRef.current?.(message.pageUrl);
       }
@@ -1378,6 +1397,12 @@ export function useHtmlAnnotation({
   scrollClearRef.current = scrollClear;
   useEffect(() => {
     if (selectedAnnotationId) {
+      // Freshly created on screen: already painted and in view — skip smooth-scroll
+      // and the 2-second blue focus overlay that would cover the new highlight.
+      if (justMintedIdRef.current === selectedAnnotationId) {
+        justMintedIdRef.current = null;
+        return;
+      }
       const measured = scrollClearRef.current?.() ?? null;
       // Measured in the parent: a scaled frame's page pixels are larger.
       const s = frameScaleRef.current;
@@ -1423,6 +1448,7 @@ export function useHtmlAnnotation({
 
       const id = nextHtmlAnnId();
       mintedIdsRef.current.add(id);
+      justMintedIdRef.current = id;
       const source = capturePendingSource(text);
       postCreateMark(id, "deletion", source);
       onAddRef.current?.({
@@ -1529,6 +1555,7 @@ export function useHtmlAnnotation({
 
       const id = nextHtmlAnnId();
       mintedIdsRef.current.add(id);
+      justMintedIdRef.current = id;
       postCreateMark(id, "comment", source, additionalTargets);
       onAddRef.current?.({
         id,
@@ -1621,6 +1648,7 @@ export function useHtmlAnnotation({
       const source: CapturedHtmlSource = captured?.text === text ? captured : capturePendingSource(text);
       const id = nextHtmlAnnId();
       mintedIdsRef.current.add(id);
+      justMintedIdRef.current = id;
       postCreateMark(id, "comment", source);
       onAddRef.current?.({
         id,

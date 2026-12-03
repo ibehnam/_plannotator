@@ -112,6 +112,19 @@
     roaming a PDF still highlights the selected runs; `.pn-marker` shrinks from 25 px to 16 px (`12 px`
     edge inset, superscript offset on ranges) with translucent fill (`0.28` at rest, `0.45` when selected
     or hovered) so text beneath stays readable.
+42. **Content-only zoom, non-overlapping comment popover, Tab preset cycling, instant highlight commit, and above-highlight markers**
+    (`contentZoom.ts`, `commentPresets.ts`, `comment-presets.ts`, `CommentPopover.tsx`, `Viewer.tsx`,
+    `HtmlViewer.tsx`, `useHtmlAnnotation.ts`, `bridge-script.ts`, `App.tsx`, server `/api/plan`):
+    intercepts `Cmd+=`/`Cmd+-`/`Cmd+0` and trackpad pinch (`wheel` with `ctrlKey`) in both parent and
+    iframe to zoom only the document surface (`--pn-zoom` on PDF renders, `body.style.zoom` on general
+    HTML, `article.style.zoom` on Markdown/text) while keeping chrome and popups at 100%; sizes the HTML
+    selection anchor to its full bounding box and uses union mark rects + side-margin fallback so
+    `CommentPopover` never covers selected text; loads `PLANNOTATOR_PRESETS_FILE` YAML presets into
+    `CommentPopover` for `Tab`/`Shift+Tab` and stepper cycling (inserting `instruction || label`); skips
+    smooth `scroll-to` / 2 s blue focus cover on freshly created marks and reuses `pendingRange` directly
+    so highlights paint immediately on `Cmd+Enter`; places range markers (`14 px`) strictly above the
+    highlight's top-right edge (`translate(-100%, -100%)` at `last.top`) and spreads colliding markers
+    horizontally (`16 px` step across each row band) so adjacent labels never overlap.
 
 `main` mirrors `upstream/main` and is never committed to.
 
@@ -156,6 +169,7 @@ files and the DOM list as the patch left them, its own suites run. Every suite b
 | 37 | `a6328fd00` | without | `connectLine`, `connectSteps`, `agentNoteDialog`, `inbox-agents`, `inbox-agents-settings`, `inbox-agent-notes`, `uninstall`, `inbox-connect-cli`, `inbox-help` |
 | 39 | `26b527e88` | without | `detect-origin` |
 | 41 | `3519ea206` | without | `srcdoc`, `htmlPinpointProtocol` |
+| 42 | `HEAD` | without | `comment-presets`, `contentZoom`, `CommentPopover.within`, `CommentPopover.within.dom`, `srcdoc` |
 
 `apps/hook/hooks/mod/plan-review-gate` passes without 35 by design: it guards upstream's mod, not the patch.
 Patches 37 and 39 were checked on 2026-11-26 (`mine` at `0edc5ab5f`, on the build host, in a scratch tree, after the
