@@ -2183,3 +2183,177 @@ describe.if(hasDom)('keys pressed in the page', () => {
     expect(ran).toEqual([]);
   });
 });
+
+describe.if(hasDom)('clicking a placed marker opens inline edit popover (Cmd+Enter saves, Esc discards)', () => {
+  test('parseBridgeMessage validates mark-edit, mark-rect, and page-number bounds', () => {
+    const parseBridgeMessage = hookModule!.parseBridgeMessage;
+    const rect = { top: 10, left: 20, width: 100, height: 24 };
+    expect(parseBridgeMessage({ type: 'plannotator-bridge-mark-edit', id: 'a1', rect })).toEqual({
+      type: 'plannotator-bridge-mark-edit',
+      id: 'a1',
+      rect,
+    });
+    expect(parseBridgeMessage({ type: 'plannotator-bridge-mark-rect', id: 'a1', rect })).toEqual({
+      type: 'plannotator-bridge-mark-rect',
+      id: 'a1',
+      rect,
+    });
+    expect(parseBridgeMessage({ type: 'plannotator-bridge-mark-edit', id: '', rect })).toBeNull();
+    expect(parseBridgeMessage({ type: 'plannotator-bridge-mark-edit', id: 'x'.repeat(257), rect })).toBeNull();
+    expect(parseBridgeMessage({ type: 'plannotator-bridge-mark-edit', id: 'a1', rect: { top: NaN, left: 0, width: 10, height: 10 } })).toBeNull();
+    expect(parseBridgeMessage({ type: 'plannotator-bridge-page-number', current: 3, total: 19 })).toEqual({
+      type: 'plannotator-bridge-page-number',
+      current: 3,
+      total: 19,
+    });
+    expect(parseBridgeMessage({ type: 'plannotator-bridge-page-number', current: 0, total: 0 })).toEqual({
+      type: 'plannotator-bridge-page-number',
+      current: 0,
+      total: 0,
+    });
+    expect(parseBridgeMessage({ type: 'plannotator-bridge-page-number', current: 20, total: 19 })).toBeNull();
+    expect(parseBridgeMessage({ type: 'plannotator-bridge-page-number', current: 0, total: 5 })).toBeNull();
+  });
+
+  test('mark-edit opens focused CommentPopover, Esc discards without draft, Cmd+Enter saves update', async () => {
+    const HtmlViewer = htmlViewerModule!.HtmlViewer;
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    const edits: Array<{ id: string; updates: Partial<Annotation> }> = [];
+    const selected: Array<string | null> = [];
+    const pageNumbers: Array<{ current: number; total: number } | null> = [];
+    let currentAnnotations: Annotation[] = [
+      {
+        id: 'ann-1',
+        blockId: '',
+        startOffset: 0,
+        endOffset: 0,
+        type: AnnotationType.COMMENT,
+        text: 'Original note',
+        originalText: 'Highlighted passage',
+        createdA: 1,
+      },
+      {
+        id: 'del-1',
+        blockId: '',
+        startOffset: 0,
+        endOffset: 0,
+        type: AnnotationType.DELETION,
+        originalText: 'Removed text',
+        createdA: 2,
+      },
+    ];
+    let selectedId: string | null = null;
+    const render = async () => {
+      await act(async () => {
+        root.render(
+          <HtmlViewer
+            rawHtml="<html><body><p>Highlighted passage</p></body></html>"
+            annotations={currentAnnotations}
+            onAddAnnotation={() => {}}
+            onEditAnnotation={(id, updates) => {
+              edits.push({ id, updates });
+              currentAnnotations = currentAnnotations.map((a) => (a.id === id ? { ...a, ...updates } : a));
+            }}
+            onSelectAnnotation={(id) => {
+              selected.push(id);
+              selectedId = id;
+            }}
+            selectedAnnotationId={selectedId}
+            onPageNumber={(info) => pageNumbers.push(info)}
+            mode="selection"
+            inputMethod="pinpoint"
+          />,
+        );
+      });
+    };
+    try {
+      await render();
+      const iframe = host.querySelector<HTMLIFrameElement>('iframe')!;
+      const win = iframe.contentWindow!;
+      const posted: Array<Record<string, unknown>> = [];
+      const realPost = win.postMessage.bind(win);
+      (win as unknown as { postMessage: (d: unknown) => void }).postMessage = (d: unknown) => {
+        if (d && typeof d === 'object') posted.push(d as Record<string, unknown>);
+        (realPost as (d: unknown) => void)(d);
+      };
+      const sendFromBridge = async (data: Record<string, unknown>) => {
+        await act(async () => {
+          window.dispatchEvent(new MessageEvent('message', { data, source: win }));
+        });
+      };
+
+      await sendFromBridge({ type: 'plannotator-bridge-ready', protocolVersion: BRIDGE_PROTOCOL_VERSION });
+      await sendFromBridge({ type: 'plannotator-bridge-page-number', current: 2, total: 9 });
+      expect(pageNumbers).toEqual([{ current: 2, total: 9 }]);
+
+      // Clicking a deletion marker does not open the comment edit popover.
+      await sendFromBridge({
+        type: 'plannotator-bridge-mark-edit',
+        id: 'del-1',
+        rect: { top: 60, left: 40, width: 120, height: 22 },
+      });
+      expect(document.querySelector('[data-comment-popover]')).toBeNull();
+
+      // Clicking a comment marker opens the edit popover, releases iframe focus, and skips scroll-to.
+      posted.length = 0;
+      await sendFromBridge({
+        type: 'plannotator-bridge-mark-edit',
+        id: 'ann-1',
+        rect: { top: 80, left: 40, width: 160, height: 24 },
+      });
+      await sendFromBridge({ type: 'plannotator-bridge-mark-click', id: 'ann-1' });
+      await render();
+      await act(async () => { await new Promise((r) => setTimeout(r, 10)); });
+
+      expect(selected).toEqual(['ann-1']);
+      expect(posted.some((m) => m.type === 'plannotator-bridge-release-focus')).toBe(true);
+      expect(posted.some((m) => m.type === 'plannotator-bridge-track-mark-rect' && m.id === 'ann-1')).toBe(true);
+      expect(posted.some((m) => m.type === 'plannotator-bridge-scroll-to')).toBe(false);
+
+      const ta = document.querySelector<HTMLTextAreaElement>('[data-comment-popover] textarea');
+      expect(ta).not.toBeNull();
+      expect(ta!.value).toBe('Original note');
+      expect(document.activeElement).toBe(ta);
+
+      // Type unsaved edit, then press Escape -> discards and closes without calling onEditAnnotation.
+      const nativeValueSetter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!;
+      await act(async () => {
+        nativeValueSetter.call(ta!, 'Discarded draft');
+        ta!.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      await act(async () => {
+        ta!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+      });
+      expect(document.querySelector('[data-comment-popover]')).toBeNull();
+      expect(edits).toEqual([]);
+      expect(posted.some((m) => m.type === 'plannotator-bridge-track-mark-rect' && m.id === null)).toBe(true);
+
+      // Reopen -> shows original saved text (nothing stashed in draftStore), then Cmd+Enter saves update.
+      await sendFromBridge({
+        type: 'plannotator-bridge-mark-edit',
+        id: 'ann-1',
+        rect: { top: 80, left: 40, width: 160, height: 24 },
+      });
+      await act(async () => { await new Promise((r) => setTimeout(r, 10)); });
+      const ta2 = document.querySelector<HTMLTextAreaElement>('[data-comment-popover] textarea');
+      expect(ta2).not.toBeNull();
+      expect(ta2!.value).toBe('Original note');
+      expect(document.activeElement).toBe(ta2);
+
+      await act(async () => {
+        nativeValueSetter.call(ta2!, 'Updated note');
+        ta2!.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      await act(async () => {
+        ta2!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', metaKey: true, bubbles: true, cancelable: true }));
+      });
+      expect(document.querySelector('[data-comment-popover]')).toBeNull();
+      expect(edits).toEqual([{ id: 'ann-1', updates: { text: 'Updated note' } }]);
+    } finally {
+      await act(async () => { root.unmount(); });
+      host.remove();
+    }
+  });
+});

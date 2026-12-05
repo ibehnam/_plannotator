@@ -45,7 +45,7 @@ import { parseMarkdownToBlocks, exportAnnotations, exportLinkedDocAnnotations, e
 import { primeSkillCatalog, primeSkillContentsForExport } from '@plannotator/ui/utils/skillCatalog';
 import { Viewer, ViewerHandle } from '@plannotator/ui/components/Viewer';
 import type { AnnotationRestoreReport } from '@plannotator/ui/hooks/useAnnotationHighlighter';
-import { HtmlViewer, pageKeyClaims, type HtmlPagePlace } from '@plannotator/ui/components/html-viewer';
+import { HtmlViewer, pageKeyClaims, type HtmlPageNumber, type HtmlPagePlace } from '@plannotator/ui/components/html-viewer';
 import { CommentPresetsContext, normalizeCommentPresets, type CommentPreset } from '@plannotator/ui/utils/commentPresets';
 import { stepContentZoom, wheelContentZoom, zoomActionForKey, ZOOM_PAGE_KEY_CLAIMS } from '@plannotator/ui/utils/contentZoom';
 import { captureScrollAnchor, type ScrollAnchor } from '@plannotator/ui/utils/scrollAnchor';
@@ -553,6 +553,7 @@ const App: React.FC = () => {
   useEffect(() => installPlainTextPaste(), []);
   const [markdown, setMarkdown] = useState(DEMO_PLAN_CONTENT);
   const [contentZoom, setContentZoom] = useState(1);
+  const [pdfPageNumber, setPdfPageNumber] = useState<HtmlPageNumber | null>(null);
   const [commentPresets, setCommentPresets] = useState<CommentPreset[]>([]);
   const handleContentZoomWheel = useCallback((deltaY: number) => {
     setContentZoom((z) => wheelContentZoom(z, deltaY));
@@ -7763,6 +7764,10 @@ const App: React.FC = () => {
   // The plan diff's card fills the same way, so toggling Diff does not make the
   // paper jump from full height to half.
   const gridDiffPaperFillsView = gridEnabled && !isHtmlSurface;
+  useEffect(() => {
+    setPdfPageNumber(null);
+  }, [renderAs, activeHtmlPath, htmlRefresh.reloadGeneration]);
+
   if (isLoading && !isSharedSession) {
     return (
       <ThemeProvider defaultTheme="dark" manageFavicon>
@@ -7779,7 +7784,7 @@ const App: React.FC = () => {
         onClick={() => setContentZoom((z) => stepContentZoom(z, -1))}
         aria-label="Zoom out content"
         title="Zoom out (⌘-)"
-        className="px-1.5 py-0.5 rounded hover:bg-muted hover:text-foreground transition-colors"
+        className="h-6 px-1.5 rounded hover:bg-muted hover:text-foreground transition-colors"
       >
         −
       </button>
@@ -7789,7 +7794,7 @@ const App: React.FC = () => {
         onClick={() => setContentZoom(1)}
         aria-label="Reset content zoom"
         title="Reset zoom (⌘0)"
-        className="px-1.5 py-0.5 rounded hover:bg-muted hover:text-foreground tabular-nums transition-colors"
+        className="h-6 px-1.5 rounded hover:bg-muted hover:text-foreground tabular-nums transition-colors"
       >
         {Math.round(contentZoom * 100)}%
       </button>
@@ -7799,7 +7804,7 @@ const App: React.FC = () => {
         onClick={() => setContentZoom((z) => stepContentZoom(z, 1))}
         aria-label="Zoom in content"
         title="Zoom in (⌘+)"
-        className="px-1.5 py-0.5 rounded hover:bg-muted hover:text-foreground transition-colors"
+        className="h-6 px-1.5 rounded hover:bg-muted hover:text-foreground transition-colors"
       >
         +
       </button>
@@ -8322,6 +8327,7 @@ const App: React.FC = () => {
                     onPageChange={liveApp ? setLivePageUrl : undefined}
                     annotations={viewerAnnotations}
                     onAddAnnotation={handleAddAnnotation}
+                    onEditAnnotation={documentReadOnly ? undefined : handleEditAnnotation}
                     onSelectAnnotation={handleSelectAnnotation}
                     selectedAnnotationId={selectedAnnotationId}
                     mode={effectiveEditorMode}
@@ -8332,27 +8338,44 @@ const App: React.FC = () => {
                     inputMethod="pinpoint"
                     annotateModeActive={pagePinpoint}
                     header={htmlToolstripVisible ? (
-                      <div data-print-hide data-html-toolstrip className="w-full flex items-center justify-between gap-2 px-3 py-2">
-                        {isCompactTouchLayout ? (
-                          <CompactAnnotationControls
-                            inputMethod={effectiveInputMethod}
-                            onInputMethodChange={handleInputMethodChange}
-                          />
-                        ) : (
-                          <AnnotationToolstrip
-                            inputMethod={effectiveInputMethod}
-                            onInputMethodChange={handleInputMethodChange}
-                            mode={editorMode}
-                            onModeChange={handleEditorModeChange}
-                            taterMode={taterMode}
-                            showHelpLink
-                          />
-                        )}
-                        {renderZoomControls('inline-flex items-center gap-0.5 rounded-md border border-border/60 bg-muted/40 px-1 py-0.5 text-xs text-muted-foreground shrink-0')}
+                      <div data-print-hide data-html-toolstrip className="w-full grid grid-cols-[1fr_auto_1fr] items-center gap-2 px-2.5 py-0.5 border-b border-border/40">
+                        <div className="flex items-center min-w-0">
+                          {isCompactTouchLayout ? (
+                            <CompactAnnotationControls
+                              inputMethod={effectiveInputMethod}
+                              onInputMethodChange={handleInputMethodChange}
+                            />
+                          ) : (
+                            <AnnotationToolstrip
+                              inputMethod={effectiveInputMethod}
+                              onInputMethodChange={handleInputMethodChange}
+                              mode={editorMode}
+                              onModeChange={handleEditorModeChange}
+                              taterMode={taterMode}
+                              compact
+                              showHelpLink={false}
+                            />
+                          )}
+                        </div>
+                        <div className="flex items-center justify-center">
+                          {pdfPageNumber && (
+                            <span
+                              data-pdf-page-indicator="true"
+                              aria-label={`Page ${pdfPageNumber.current} of ${pdfPageNumber.total}`}
+                              className="inline-flex items-center rounded border border-border/50 bg-muted/40 px-2 py-0.5 text-[11px] font-medium tabular-nums text-muted-foreground select-none whitespace-nowrap"
+                            >
+                              Page {pdfPageNumber.current} / {pdfPageNumber.total}
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex items-center justify-end">
+                          {renderZoomControls('inline-flex items-center gap-0.5 rounded-md border border-border/60 bg-muted/40 px-0.5 text-[11px] text-muted-foreground shrink-0')}
+                        </div>
                       </div>
                     ) : undefined}
                     contentZoom={contentZoom}
                     onZoomWheel={handleContentZoomWheel}
+                    onPageNumber={setPdfPageNumber}
                     // Mod+Shift+A from inside the iframe; no Escape leaves
                     // Pinpoint (no onAnnotateModeExit), as on Markdown.
                     onAnnotateModeToggle={documentReadOnly ? undefined : toggleInputMethod}

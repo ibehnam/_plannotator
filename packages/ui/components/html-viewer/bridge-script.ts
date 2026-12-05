@@ -881,6 +881,61 @@ ${SANDBOX_SHIM_SCRIPT}
   // pending selection's live rect (parent has no way to see an in-iframe scroll).
   // Capture phase so inner scroll containers count too.
   var scrollRaf = 0;
+  var trackedEditMarkId = null;
+  var editScrollRaf = 0;
+  var lastPdfPageKey = '';
+  var pdfPageScrollRaf = 0;
+  function reportPdfPageNumber() {
+    pdfPageScrollRaf = 0;
+    var pages = document.querySelectorAll('.page[id^="page-"]');
+    var total = pages.length;
+    if (!total) {
+      if (lastPdfPageKey) {
+        lastPdfPageKey = '';
+        postToParent({ type: PREFIX + 'page-number', current: 0, total: 0 });
+      }
+      return;
+    }
+    var current = 1;
+    var vh = window.innerHeight || 0;
+    if (vh > 0 && window.scrollY > 2) {
+      var refY = Math.min(vh * 0.35, vh / 2);
+      var bestIdx = 0;
+      var bestDist = Infinity;
+      for (var i = 0; i < total; i++) {
+        var r = pages[i].getBoundingClientRect();
+        if (r.top <= refY && r.bottom >= refY) {
+          bestIdx = i;
+          bestDist = 0;
+          break;
+        }
+        var dist = r.bottom < refY ? refY - r.bottom : r.top - refY;
+        if (dist < bestDist) {
+          bestDist = dist;
+          bestIdx = i;
+        }
+      }
+      current = bestIdx + 1;
+      var docEl = document.documentElement;
+      if (docEl && window.scrollY + vh >= docEl.scrollHeight - 4 && pages[total - 1].getBoundingClientRect().top < vh * 0.6) {
+        current = total;
+      }
+    }
+    var key = current + '/' + total;
+    if (key === lastPdfPageKey) return;
+    lastPdfPageKey = key;
+    postToParent({ type: PREFIX + 'page-number', current: current, total: total });
+  }
+  function schedulePdfPageReport() {
+    if (!pdfPageScrollRaf) pdfPageScrollRaf = requestAnimationFrame(reportPdfPageNumber);
+  }
+  function postTrackedEditMarkRect() {
+    editScrollRaf = 0;
+    if (!trackedEditMarkId) return;
+    var rect = annotationAnchorRect(trackedEditMarkId, null);
+    if (!rect) return;
+    postToParent({ type: PREFIX + 'mark-rect', id: trackedEditMarkId, rect: rect });
+  }
   function postSelectionRect() {
     scrollRaf = 0;
     if (!pendingSelection) return;
@@ -907,9 +962,14 @@ ${SANDBOX_SHIM_SCRIPT}
     });
   }
   window.addEventListener('scroll', function() {
-    if (!pendingSelection) return;
-    if (!scrollRaf) scrollRaf = requestAnimationFrame(postSelectionRect);
+    if (pendingSelection && !scrollRaf) scrollRaf = requestAnimationFrame(postSelectionRect);
+    if (trackedEditMarkId && !editScrollRaf) editScrollRaf = requestAnimationFrame(postTrackedEditMarkRect);
+    if (lastPdfPageKey || document.querySelector('.page[id^="page-"]')) schedulePdfPageReport();
   }, true);
+  window.addEventListener('resize', function() {
+    if (lastPdfPageKey || document.querySelector('.page[id^="page-"]')) schedulePdfPageReport();
+  });
+  window.addEventListener('load', schedulePdfPageReport);
 
   // --- Mark Creation ---
   window.addEventListener('message', function(e) {
@@ -1087,6 +1147,7 @@ ${SANDBOX_SHIM_SCRIPT}
     }
 
     else if (type === PREFIX + 'remove-mark') {
+      if (trackedEditMarkId === e.data.id) trackedEditMarkId = null;
       removeAnnRecord(e.data.id);
       renderAnnotationOverlay();
     }
@@ -1095,9 +1156,14 @@ ${SANDBOX_SHIM_SCRIPT}
       annRecords = [];
       annNumbers = null; // stale synced numbers must not leak onto future records
       focusedAnnotationId = null;
+      trackedEditMarkId = null;
       clearedSelection = null;
       restoreFailedIds.clear();
       renderAnnotationOverlay();
+    }
+
+    else if (type === PREFIX + 'track-mark-rect') {
+      trackedEditMarkId = typeof e.data.id === 'string' && e.data.id ? e.data.id : null;
     }
 
     else if (type === PREFIX + 'sync-annotations') {
@@ -1282,6 +1348,8 @@ ${SANDBOX_SHIM_SCRIPT}
           }
           renderAnnotationOverlay();
           reportHeight();
+          if (trackedEditMarkId) postTrackedEditMarkRect();
+          reportPdfPageNumber();
         });
       }
     }
@@ -3232,6 +3300,58 @@ ${SANDBOX_SHIM_SCRIPT}
     clearHoverHighlight();
   });
 
+  function annotationAnchorRect(id, fallbackBtn) {
+    var record = findAnnRecord(id);
+    var left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+    var take = function(r) {
+      if (!r) return;
+      var w = r.width || 0, h = r.height || 0;
+      if (w <= 0 || h <= 0) return;
+      if (!isFinite(r.left) || !isFinite(r.top)) return;
+      if (r.left < left) left = r.left;
+      if (r.top < top) top = r.top;
+      if (r.left + w > right) right = r.left + w;
+      if (r.top + h > bottom) bottom = r.top + h;
+    };
+    if (record) {
+      for (var i = 0; i < record.targets.length; i++) {
+        var target = record.targets[i];
+        if (target.kind === 'element') {
+          if (target.element && target.element.isConnected) {
+            try { take(target.element.getBoundingClientRect()); } catch (exEl) {}
+          }
+        } else if (rangeAlive(target.range)) {
+          var geometry = rangeVisualGeometry(target.range);
+          if (geometry.paint.length) {
+            for (var pi = 0; pi < geometry.paint.length; pi++) take(geometry.paint[pi]);
+          } else {
+            try { take(target.range.getBoundingClientRect()); } catch (exRng) {}
+          }
+        }
+      }
+    }
+    if (left < right && top < bottom) {
+      return { top: top, left: left, width: right - left, height: bottom - top };
+    }
+    if (fallbackBtn) {
+      try {
+        var br = fallbackBtn.getBoundingClientRect();
+        if (br && (br.width > 0 || br.height > 0) && isFinite(br.left) && isFinite(br.top)) {
+          return { top: br.top, left: br.left, width: br.width || 14, height: br.height || 14 };
+        }
+      } catch (exBtn) {}
+      var bx = parseFloat(fallbackBtn.style.left);
+      var by = parseFloat(fallbackBtn.style.top);
+      return {
+        top: isFinite(by) ? by : 0,
+        left: isFinite(bx) ? bx : 0,
+        width: 14,
+        height: 14
+      };
+    }
+    return null;
+  }
+
   function makeMarkerButton(annId) {
     var btn = document.createElement('button');
     btn.type = 'button';
@@ -3242,6 +3362,8 @@ ${SANDBOX_SHIM_SCRIPT}
     btn.addEventListener('click', function(clickEvent) {
       clickEvent.preventDefault();
       clickEvent.stopPropagation();
+      var rect = annotationAnchorRect(annId, btn);
+      if (rect) postToParent({ type: PREFIX + 'mark-edit', id: annId, rect: rect });
       postToParent({ type: PREFIX + 'mark-click', id: annId });
     });
     overlayNodes.add(btn);
@@ -7122,6 +7244,7 @@ ${SANDBOX_SHIM_SCRIPT}
     var readyMsg = { type: PREFIX + 'ready', protocolVersion: ${BRIDGE_PROTOCOL_VERSION} };
     if (LIVE) readyMsg.pageUrl = currentPageUrl();
     postToParent(readyMsg);
+    reportPdfPageNumber();
   }
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', onReady);

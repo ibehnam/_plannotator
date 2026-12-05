@@ -5791,7 +5791,7 @@ describe.if(hasDom)("bridge start mode (the srcdoc tag)", () => {
       return { prevented: event.defaultPrevented, selections: posts.filter((p) => p.type === "plannotator-bridge-selection").length - before };
     };
     const cursor = () => doc.body.hasAttribute("data-plannotator-pinpoint-cursor");
-    return { frame, post, click, cursor };
+    return { frame, post, posts, click, cursor };
   }
 
   test("by default the page is armed from the first message: no Interact gap before set-annotate-mode", () => {
@@ -5839,6 +5839,82 @@ describe.if(hasDom)("bridge start mode (the srcdoc tag)", () => {
       const wheel = Object.assign(new Event("wheel", { cancelable: true, bubbles: true }), { ctrlKey: true, deltaY: -24 });
       doc.body.dispatchEvent(wheel);
       expect(wheel.defaultPrevented).toBe(true);
+    } finally {
+      bridge.frame.remove();
+    }
+  });
+
+  test("clicking a placed marker posts mark-edit with anchor rect before mark-click", async () => {
+    const bridge = startBridge(undefined);
+    try {
+      const doc = bridge.frame.contentDocument!;
+      const para = doc.querySelector("p")!;
+      para.id = "edit-target";
+      para.getBoundingClientRect = () => new DOMRect(40, 120, 260, 28);
+      bridge.post({
+        type: "plannotator-bridge-find-and-mark",
+        id: "edit-1",
+        originalText: "A paragraph on the page",
+        annotationType: "comment",
+        anchor: { selector: "#edit-target", tagName: "p" },
+      });
+      await new Promise((r) => setTimeout(r, 40));
+      const overlay = doc.querySelector<HTMLElement>("[data-plannotator-overlay-host]");
+      const root = overlay?.shadowRoot ?? overlay;
+      const btn = root?.querySelector<HTMLButtonElement>('button[data-plannotator-marker][data-annotation-id="edit-1"]');
+      expect(btn).not.toBeNull();
+      bridge.posts.length = 0;
+      btn!.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+      const types = bridge.posts.map((m) => m.type);
+      const editIdx = types.indexOf("plannotator-bridge-mark-edit");
+      const clickIdx = types.indexOf("plannotator-bridge-mark-click");
+      expect(editIdx).toBeGreaterThanOrEqual(0);
+      expect(clickIdx).toBeGreaterThan(editIdx);
+      expect(bridge.posts[editIdx]).toEqual({
+        type: "plannotator-bridge-mark-edit",
+        id: "edit-1",
+        rect: { top: 120, left: 40, width: 260, height: 28 },
+      });
+      expect(bridge.posts[clickIdx]).toEqual({ type: "plannotator-bridge-mark-click", id: "edit-1" });
+    } finally {
+      bridge.frame.remove();
+    }
+  });
+
+  test("paginated PDF document posts page-number updates as pages scroll", async () => {
+    const bridge = startBridge(undefined);
+    try {
+      const doc = bridge.frame.contentDocument!;
+      const win = bridge.frame.contentWindow!;
+      doc.body.innerHTML = '<div class="page" id="page-1"></div><div class="page" id="page-2"></div><div class="page" id="page-3"></div>';
+      const p1 = doc.getElementById("page-1")!;
+      const p2 = doc.getElementById("page-2")!;
+      const p3 = doc.getElementById("page-3")!;
+      Object.defineProperty(win, "innerHeight", { configurable: true, value: 800 });
+      Object.defineProperty(win, "scrollY", { configurable: true, writable: true, value: 0 });
+      p1.getBoundingClientRect = () => new DOMRect(0, 0, 800, 1000);
+      p2.getBoundingClientRect = () => new DOMRect(0, 1012, 800, 1000);
+      p3.getBoundingClientRect = () => new DOMRect(0, 2024, 800, 1000);
+
+      win.dispatchEvent(new Event("scroll"));
+      await new Promise((r) => setTimeout(r, 40));
+      expect(bridge.posts.filter((m) => m.type === "plannotator-bridge-page-number").at(-1)).toEqual({
+        type: "plannotator-bridge-page-number",
+        current: 1,
+        total: 3,
+      });
+
+      (win as unknown as { scrollY: number }).scrollY = 1100;
+      p1.getBoundingClientRect = () => new DOMRect(0, -1100, 800, 1000);
+      p2.getBoundingClientRect = () => new DOMRect(0, -88, 800, 1000);
+      p3.getBoundingClientRect = () => new DOMRect(0, 924, 800, 1000);
+      win.dispatchEvent(new Event("scroll"));
+      await new Promise((r) => setTimeout(r, 40));
+      expect(bridge.posts.filter((m) => m.type === "plannotator-bridge-page-number").at(-1)).toEqual({
+        type: "plannotator-bridge-page-number",
+        current: 2,
+        total: 3,
+      });
     } finally {
       bridge.frame.remove();
     }

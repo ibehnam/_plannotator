@@ -58,6 +58,7 @@ import {
   useHtmlAnnotation,
   type HtmlContentWidth,
   type HtmlLiveSession,
+  type HtmlPageNumber,
   type HtmlPagePlace,
   type HtmlScrollClear,
   type PageKey,
@@ -325,6 +326,7 @@ export interface HtmlViewerProps {
   initialPlace?: HtmlPagePlace;
   annotations: Annotation[];
   onAddAnnotation: (ann: Annotation) => void;
+  onEditAnnotation?: (id: string, updates: Partial<Annotation>) => void;
   onSelectAnnotation: (id: string | null) => void;
   selectedAnnotationId: string | null;
   mode: EditorMode;
@@ -512,6 +514,8 @@ export interface HtmlViewerProps {
   contentZoom?: number;
   /** Pinch-to-zoom (`wheel` with `ctrlKey`) intercepted inside the iframe. */
   onZoomWheel?: (deltaY: number) => void;
+  /** Current and total page numbers for paginated HTML documents (such as PDF renders). */
+  onPageNumber?: (info: HtmlPageNumber | null) => void;
   /**
    * Opt-in: how wide the page lays out against the frame's own width, in the
    * page's pixels, reported by the bridge after it loads and whenever either
@@ -811,6 +815,7 @@ export const HtmlViewer = forwardRef<ViewerHandle, HtmlViewerProps>(
       initialPlace,
       annotations,
       onAddAnnotation,
+      onEditAnnotation,
       onSelectAnnotation,
       selectedAnnotationId,
       mode,
@@ -857,6 +862,7 @@ export const HtmlViewer = forwardRef<ViewerHandle, HtmlViewerProps>(
       frameScale,
       contentZoom = 1,
       onZoomWheel,
+      onPageNumber,
       onContentWidth,
       onPageScrollUp,
       onPagePlace,
@@ -1263,6 +1269,7 @@ export const HtmlViewer = forwardRef<ViewerHandle, HtmlViewerProps>(
       enabled: !readOnly,
       annotations,
       onAddAnnotation,
+      onEditAnnotation: readOnly ? undefined : onEditAnnotation,
       onSelectAnnotation,
       selectedAnnotationId,
       mode,
@@ -1280,6 +1287,7 @@ export const HtmlViewer = forwardRef<ViewerHandle, HtmlViewerProps>(
       onHostDraft: readOnly ? undefined : onHostDraft,
       frameScale,
       onZoomWheel,
+      onPageNumber,
       onContentWidth,
       onPageScrollUp,
       onPagePlace,
@@ -1721,10 +1729,10 @@ export const HtmlViewer = forwardRef<ViewerHandle, HtmlViewerProps>(
     }, [iframeReadyVersion, annotateModeActive]);
 
     // Whether one of our overlays is open over the page (the comment composer,
-    // the markup toolbar, a quick-label picker, the global comment): an Escape
-    // pressed in the page is then ours, as it is in this document.
+    // an inline marker edit box, the markup toolbar, a quick-label picker, or
+    // the global comment): an Escape pressed in the page is then ours, as it is in this document.
     const viewerOverlayOpen = Boolean(
-      hook.commentPopover || hook.toolbarState || hook.quickLabelPicker || globalCommentPopover,
+      hook.commentPopover || hook.editingPopover || hook.toolbarState || hook.quickLabelPicker || globalCommentPopover,
     );
 
     // The page's keys, asked of the link guard (forwardPageKeys): its claims,
@@ -1815,9 +1823,13 @@ export const HtmlViewer = forwardRef<ViewerHandle, HtmlViewerProps>(
     // An Escape pressed inside the page runs here too (forwardPageKeys).
     const handleCommentCloseRef = useRef(hook.handleCommentClose);
     handleCommentCloseRef.current = hook.handleCommentClose;
-    const composerOpen = Boolean(hook.commentPopover) || Boolean(globalCommentPopover);
+    const handleEditCloseRef = useRef(hook.handleEditClose);
+    handleEditCloseRef.current = hook.handleEditClose;
+    const composerOpen = Boolean(hook.commentPopover) || Boolean(hook.editingPopover) || Boolean(globalCommentPopover);
     const selectionComposerOpenRef = useRef(false);
     selectionComposerOpenRef.current = Boolean(hook.commentPopover);
+    const editingComposerOpenRef = useRef(false);
+    editingComposerOpenRef.current = Boolean(hook.editingPopover);
     useEffect(() => {
       if (readOnly || !composerOpen) return;
       const onKeyDown = (e: KeyboardEvent) => {
@@ -1827,7 +1839,8 @@ export const HtmlViewer = forwardRef<ViewerHandle, HtmlViewerProps>(
         if (target?.closest?.('[data-comment-popover]')) return;
         if (document.querySelector('[data-plannotator-confirm-dialog="true"]')) return;
         e.preventDefault();
-        if (selectionComposerOpenRef.current) handleCommentCloseRef.current();
+        if (editingComposerOpenRef.current) handleEditCloseRef.current();
+        else if (selectionComposerOpenRef.current) handleCommentCloseRef.current();
         else setGlobalCommentPopover(null);
       };
       window.addEventListener('keydown', onKeyDown, true);
@@ -1841,7 +1854,7 @@ export const HtmlViewer = forwardRef<ViewerHandle, HtmlViewerProps>(
     useEffect(() => {
       if (readOnly || !annotateModeActive || !onAnnotateModeExit) return;
       const overlayOpen =
-        !!hook.toolbarState || !!hook.commentPopover || !!hook.quickLabelPicker || !!globalCommentPopover;
+        !!hook.toolbarState || !!hook.commentPopover || !!hook.editingPopover || !!hook.quickLabelPicker || !!globalCommentPopover;
       const onKeyDown = (e: KeyboardEvent) => {
         if (e.key !== 'Escape' || e.defaultPrevented) return;
         // A hidden composer is closed by its own rung above.
@@ -1870,6 +1883,7 @@ export const HtmlViewer = forwardRef<ViewerHandle, HtmlViewerProps>(
       inlineMode,
       hook.toolbarState,
       hook.commentPopover,
+      hook.editingPopover,
       hook.quickLabelPicker,
       globalCommentPopover,
     ]);
@@ -1897,7 +1911,7 @@ export const HtmlViewer = forwardRef<ViewerHandle, HtmlViewerProps>(
 
     const vimOverlayWasOpenRef = useRef(false);
     useEffect(() => {
-      const overlayOpen = !!hook.toolbarState || composerShown || !!hook.quickLabelPicker;
+      const overlayOpen = !!hook.toolbarState || composerShown || !!hook.editingPopover || !!hook.quickLabelPicker;
       const wasOpen = vimOverlayWasOpenRef.current;
       vimOverlayWasOpenRef.current = overlayOpen;
       if (
@@ -1912,7 +1926,7 @@ export const HtmlViewer = forwardRef<ViewerHandle, HtmlViewerProps>(
           { type: `${PREFIX}focus-vim` },
         );
       }
-    }, [composerShown, hook.quickLabelPicker, hook.toolbarState, readOnly, vimModeEnabled]);
+    }, [composerShown, hook.editingPopover, hook.quickLabelPicker, hook.toolbarState, readOnly, vimModeEnabled]);
 
     useEffect(() => {
       if (iframeReadyVersion === 0) return;
@@ -2264,6 +2278,27 @@ export const HtmlViewer = forwardRef<ViewerHandle, HtmlViewerProps>(
               autoFocus={hook.composerAutoFocus}
               captureStrayKeys={multiSelectActive}
               yieldState={multiSelectActive ? composerYield : undefined}
+            />,
+            document.body,
+          )}
+
+        {/* Inline edit popover opened by clicking an annotation marker on the page */}
+        {!readOnly && hook.editingPopover &&
+          createPortal(
+            <CommentPopover
+              key={hook.editingPopover.id}
+              anchorEl={hook.editingPopover.anchorEl}
+              contextText={hook.editingPopover.contextText}
+              initialText={hook.editingPopover.initialText}
+              initialImages={hook.editingPopover.initialImages}
+              isGlobal={false}
+              onSubmit={hook.handleEditSubmit}
+              allowImages={allowCommentImages}
+              placement={inlineFrame ? "side" : undefined}
+              keepAbove={inlineFrame ? iframeRef.current : undefined}
+              mentionSource={mentionSource}
+              onClose={hook.handleEditClose}
+              skillReferences
             />,
             document.body,
           )}

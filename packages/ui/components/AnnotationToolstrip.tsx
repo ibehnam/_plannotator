@@ -297,10 +297,14 @@ type ButtonColor = keyof typeof colorStyles;
 /* ─── Constants ─── */
 
 const ICON_SIZE = 28;       // collapsed button width (px)
+const COMPACT_ICON_SIZE = 24;
 const H_PAD = 10;           // horizontal padding when expanded (px) — matches px-2.5
+const COMPACT_H_PAD = 8;
 const GAP = 6;              // gap between icon and label (px) — matches gap-1.5
+const COMPACT_GAP = 5;
 const ICON_INNER = 14;      // icon element width (px)
 const COLLAPSED_PAD = (ICON_SIZE - ICON_INNER) / 2;
+const COMPACT_COLLAPSED_PAD = (COMPACT_ICON_SIZE - ICON_INNER) / 2;
 const DURATION = 180;       // transition ms
 const EASE = 'cubic-bezier(0.25, 0.46, 0.45, 0.94)';
 
@@ -342,7 +346,8 @@ const ToolstripButton: React.FC<{
     : compact
       ? active
       : (active || hovered || isTouchDevice);
-  const pad = expanded ? H_PAD : COLLAPSED_PAD;
+  const gap = compact ? COMPACT_GAP : GAP;
+  const pad = expanded ? (compact ? COMPACT_H_PAD : H_PAD) : (compact ? COMPACT_COLLAPSED_PAD : COLLAPSED_PAD);
 
   const colorClass = active
     ? styles.active
@@ -361,15 +366,15 @@ const ToolstripButton: React.FC<{
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
       aria-pressed={active}
-      className={`relative flex items-center h-7 rounded-md overflow-hidden whitespace-nowrap ${colorClass}`}
+      className={`relative flex items-center ${compact ? 'h-6' : 'h-7'} rounded-md overflow-hidden whitespace-nowrap ${colorClass}`}
       style={{ paddingInlineStart: pad, paddingInlineEnd: pad, transition }}
     >
       {icon}
       {/* The label people see, beside the icon, clipped at the button's edge. */}
       <span
-        className="absolute inset-y-0 flex items-center text-xs font-medium"
+        className={`absolute inset-y-0 flex items-center ${compact ? 'text-[11px]' : 'text-xs'} font-medium`}
         style={{
-          insetInlineStart: pad + ICON_INNER + GAP,
+          insetInlineStart: pad + ICON_INNER + gap,
           opacity: expanded ? 1 : 0,
           transition: mounted
             ? `${slide('inset-inline-start')}, opacity ${expanded ? DURATION : DURATION * 0.6}ms ease ${expanded ? '60ms' : '0ms'}`
@@ -389,7 +394,7 @@ const ToolstripButton: React.FC<{
         }}
       >
         <span style={{ minWidth: 0, overflow: 'hidden', visibility: 'hidden' }}>
-          <span className="block text-xs font-medium" style={{ paddingInlineStart: GAP }}>{label}</span>
+          <span className={`block ${compact ? 'text-[11px]' : 'text-xs'} font-medium`} style={{ paddingInlineStart: gap }}>{label}</span>
         </span>
       </span>
     </button>

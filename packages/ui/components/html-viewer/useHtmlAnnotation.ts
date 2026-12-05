@@ -171,6 +171,8 @@ type BridgeMessage =
   | { type: `${typeof PREFIX}selection-rect`; rect: BridgeRect }
   | { type: `${typeof PREFIX}keytype`; key: string }
   | { type: `${typeof PREFIX}mark-click`; id: string }
+  | { type: `${typeof PREFIX}mark-edit`; id: string; rect: BridgeRect }
+  | { type: `${typeof PREFIX}mark-rect`; id: string; rect: BridgeRect }
   | { type: `${typeof PREFIX}unanchored`; ids: string[] }
   | { type: `${typeof PREFIX}resize`; height: number }
   | { type: `${typeof PREFIX}content-width`; width: number; viewport: number }
@@ -182,7 +184,8 @@ type BridgeMessage =
   | { type: `${typeof PREFIX}page-history`; delta: number }
   | ({ type: `${typeof PREFIX}page-key` } & PageKey)
   | { type: `${typeof PREFIX}restore-draft-missing`; id: string }
-  | { type: `${typeof PREFIX}zoom-wheel`; deltaY: number };
+  | { type: `${typeof PREFIX}zoom-wheel`; deltaY: number }
+  | { type: `${typeof PREFIX}page-number`; current: number; total: number };
 
 /** A key a person pressed in the page, as the link guard sends it on its port (HtmlViewer's forwardPageKeys). */
 export interface PageKey {
@@ -248,6 +251,7 @@ export interface UseHtmlAnnotationOptions {
   enabled?: boolean;
   annotations: Annotation[];
   onAddAnnotation?: (ann: Annotation) => void;
+  onEditAnnotation?: (id: string, updates: Partial<Annotation>) => void;
   onSelectAnnotation?: (id: string | null) => void;
   selectedAnnotationId: string | null;
   mode: EditorMode;
@@ -343,6 +347,23 @@ export interface UseHtmlAnnotationOptions {
   anchorSize?: boolean;
   /** Pinch-to-zoom (`wheel` with `ctrlKey`) intercepted inside the iframe. */
   onZoomWheel?: (deltaY: number) => void;
+  /** Current and total page numbers for paginated HTML documents (such as PDF renders). */
+  onPageNumber?: (info: HtmlPageNumber | null) => void;
+}
+
+/** Current and total 1-based page numbers for a paginated HTML document. */
+export interface HtmlPageNumber {
+  current: number;
+  total: number;
+}
+
+/** An open inline edit popover anchored to a clicked annotation marker. */
+export interface HtmlEditingPopoverState {
+  id: string;
+  anchorEl: HTMLElement;
+  contextText: string;
+  initialText: string;
+  initialImages?: ImageAttachment[];
 }
 
 /**
@@ -621,6 +642,13 @@ export function parseBridgeMessage(value: unknown): BridgeMessage | null {
       return typeof value.id === "string" && value.id.length <= 256
         ? { type: value.type, id: value.id }
         : null;
+    case `${PREFIX}mark-edit`:
+    case `${PREFIX}mark-rect`: {
+      const rect = parseBridgeRect(value.rect);
+      return typeof value.id === "string" && value.id.length > 0 && value.id.length <= 256 && rect
+        ? { type: value.type, id: value.id, rect }
+        : null;
+    }
     case `${PREFIX}unanchored`: {
       // Bounded like the bridge's own emission (512 ids, 256 chars each); any
       // out-of-contract entry rejects the whole report — the real bridge
@@ -657,6 +685,15 @@ export function parseBridgeMessage(value: unknown): BridgeMessage | null {
       return typeof value.deltaY === "number" && Number.isFinite(value.deltaY)
         ? { type: value.type, deltaY: value.deltaY }
         : null;
+    case `${PREFIX}page-number`: {
+      const { current, total } = value;
+      const valid = (n: unknown): n is number =>
+        typeof n === "number" && Number.isInteger(n) && n >= 0 && n <= 100_000;
+      if (!valid(current) || !valid(total)) return null;
+      if (total > 0 && (current < 1 || current > total)) return null;
+      if (total === 0 && current !== 0) return null;
+      return { type: value.type, current, total };
+    }
     case `${PREFIX}link-click`: {
       // The raw href of a link the framed document just swallowed. It is
       // page-controlled text, so it is bounded and screened here — the trust
@@ -708,7 +745,9 @@ export function parseBridgeMessage(value: unknown): BridgeMessage | null {
 export function useHtmlAnnotation({
   iframeRef,
   enabled = true,
+  annotations,
   onAddAnnotation,
+  onEditAnnotation,
   onSelectAnnotation,
   selectedAnnotationId,
   mode,
@@ -732,6 +771,7 @@ export function useHtmlAnnotation({
   structuralAnchors = false,
   anchorSize = false,
   onZoomWheel,
+  onPageNumber,
 }: UseHtmlAnnotationOptions): Omit<
   UseAnnotationHighlighterReturn,
   "highlighterRef" | "highlightRange" | "highlightMathElement" | "commentDrafts" | "reopenCommentDraft" | "reopenComment"
@@ -753,6 +793,12 @@ export function useHtmlAnnotation({
   /** Composer one-click 👍: submits the hardcoded positive label with the
    *  same anchor and multi-select targets a typed comment would carry. */
   handleCommentLooksGood: () => void;
+  /** Inline edit popover opened by clicking a placed annotation marker. */
+  editingPopover: HtmlEditingPopoverState | null;
+  /** Commit edits from the inline marker edit popover. */
+  handleEditSubmit: (text: string, images?: ImageAttachment[], mentions?: readonly string[]) => void;
+  /** Discard edits and close the inline marker edit popover. */
+  handleEditClose: () => void;
   /** Ids this module minted for locally created annotations (create-mark),
    *  for the unanchored union: a minted id the host never listed is a
    *  swapped-out local mark, not a host row. Read-only, stable identity. */
@@ -774,6 +820,7 @@ export function useHtmlAnnotation({
   structuralAnchorsRef.current = structuralAnchors;
   const [toolbarState, setToolbarState] = useState<ToolbarState | null>(null);
   const [commentPopover, setCommentPopover] = useState<CommentPopoverState | null>(null);
+  const [editingPopover, setEditingPopover] = useState<HtmlEditingPopoverState | null>(null);
   const [quickLabelPicker, setQuickLabelPicker] = useState<QuickLabelPickerState | null>(null);
   const [draftTargets, setDraftTargets] = useState<HtmlDraftTarget[]>([]);
   const [composerFocusToken, setComposerFocusToken] = useState(0);
@@ -842,11 +889,17 @@ export function useHtmlAnnotation({
   // tell whether the user is mid-compose and must keep the captured text alive.
   const commentPopoverRef = useRef(commentPopover);
   commentPopoverRef.current = commentPopover;
+  const editingPopoverRef = useRef(editingPopover);
+  editingPopoverRef.current = editingPopover;
   const quickLabelPickerRef = useRef(quickLabelPicker);
   quickLabelPickerRef.current = quickLabelPicker;
 
+  const annotationsRef = useRef(annotations);
+  annotationsRef.current = annotations;
   const onAddRef = useRef(onAddAnnotation);
   onAddRef.current = onAddAnnotation;
+  const onEditRef = useRef(onEditAnnotation);
+  onEditRef.current = onEditAnnotation;
   const onSelectRef = useRef(onSelectAnnotation);
   onSelectRef.current = onSelectAnnotation;
   const onUnanchoredChangeRef = useRef(onUnanchoredChange);
@@ -902,6 +955,8 @@ export function useHtmlAnnotation({
   onPageTapRef.current = onPageTap;
   const onZoomWheelRef = useRef(onZoomWheel);
   onZoomWheelRef.current = onZoomWheel;
+  const onPageNumberRef = useRef(onPageNumber);
+  onPageNumberRef.current = onPageNumber;
   const justMintedIdRef = useRef<string | null>(null);
   onHostDraftRef.current = onHostDraft;
   // The id of the draft the host holds, so a stale cancel cannot drop a newer one.
@@ -917,6 +972,7 @@ export function useHtmlAnnotation({
   hostCapRef.current = maxAdditionalTargets !== undefined;
 
   const anchorRef = useRef<HTMLDivElement | null>(null);
+  const editAnchorRef = useRef<HTMLDivElement | null>(null);
   // The bridge's whole selection rect (frame coordinates), for the touch
   // toolbar, which goes below it; the anchor div marks only its top.
   const selectionRectRef = useRef<{ top: number; left: number; width: number; height: number } | null>(null);
@@ -1024,6 +1080,39 @@ export function useHtmlAnnotation({
     [iframeRef, getOrCreateAnchor, sizeAnchor],
   );
 
+  const positionEditAnchor = useCallback(
+    (bridgeRect: { top: number; left: number; width: number; height: number }) => {
+      const iframe = iframeRef.current;
+      if (!iframe) return null;
+      const iframeRect = iframe.getBoundingClientRect();
+      if (editAnchorRef.current) editAnchorRef.current.remove();
+      const div = document.createElement("div");
+      div.style.position = "fixed";
+      div.style.pointerEvents = "none";
+      div.style.width = "1px";
+      div.style.height = "1px";
+      const s = frameScaleRef.current;
+      div.style.top = `${iframeRect.top + bridgeRect.top * s}px`;
+      div.style.left = `${iframeRect.left + (bridgeRect.left + bridgeRect.width / 2) * s}px`;
+      sizeAnchor(div, bridgeRect);
+      document.body.appendChild(div);
+      editAnchorRef.current = div;
+      return div;
+    },
+    [iframeRef, sizeAnchor],
+  );
+
+  const closeEditingPopover = useCallback(() => {
+    if (justMintedIdRef.current && editingPopoverRef.current?.id === justMintedIdRef.current) {
+      justMintedIdRef.current = null;
+    }
+    if (!editingPopoverRef.current && !editAnchorRef.current) return;
+    setEditingPopover(null);
+    editAnchorRef.current?.remove();
+    editAnchorRef.current = null;
+    post({ type: `${PREFIX}track-mark-rect`, id: null });
+  }, [post]);
+
   // A layout effect, like HtmlViewer's own listener: listening from the
   // commit that inserts the iframe, before its document can post anything.
   useLayoutEffect(() => {
@@ -1087,6 +1176,7 @@ export function useHtmlAnnotation({
         && type !== `${PREFIX}page-scroll-up`
         && type !== `${PREFIX}page-place`
         && type !== `${PREFIX}page-tap`
+        && type !== `${PREFIX}page-number`
         // Page identity is navigation state, not an annotation mutation.
         && type !== `${PREFIX}page-change`
       ) {
@@ -1107,6 +1197,7 @@ export function useHtmlAnnotation({
       }
 
       if (type === `${PREFIX}selection`) {
+        closeEditingPopover();
         // The answer to a restore-draft that gave up waiting (expireReopen): its words went back to the host.
         if (message.restoreId && reopenRef.current?.id !== message.restoreId) {
           post({ type: `${PREFIX}cancel-selection` });
@@ -1332,6 +1423,50 @@ export function useHtmlAnnotation({
         openComposerRef.current({ initialText: key });
       }
 
+      if (type === `${PREFIX}mark-edit`) {
+        if (!onEditRef.current || onHostDraftRef.current) return;
+        const ann = annotationsRef.current.find((a) => a.id === message.id);
+        if (!ann || ann.type === AnnotationType.DELETION || ann.type === AnnotationType.GLOBAL_COMMENT) return;
+        if (commentPopoverRef.current || toolbarStateRef.current || quickLabelPickerRef.current) {
+          post({ type: `${PREFIX}cancel-selection` });
+          setToolbarState(null);
+          setCommentPopover(null);
+          setQuickLabelPicker(null);
+          setDraftTargets([]);
+          pendingTextRef.current = "";
+          pendingAnchorRef.current = null;
+          pendingContextRef.current = null;
+        }
+        const editAnchor = positionEditAnchor(message.rect);
+        if (!editAnchor) return;
+        justMintedIdRef.current = ann.id;
+        iframeRef.current?.blur();
+        post({ type: `${PREFIX}release-focus` });
+        post({ type: `${PREFIX}focus-mark`, id: ann.id });
+        post({ type: `${PREFIX}track-mark-rect`, id: ann.id });
+        setEditingPopover({
+          id: ann.id,
+          anchorEl: editAnchor,
+          contextText: ann.originalText || "",
+          initialText: ann.text ?? "",
+          initialImages: ann.images,
+        });
+      }
+
+      if (type === `${PREFIX}mark-rect`) {
+        const current = editingPopoverRef.current;
+        const iframe = iframeRef.current;
+        const anchor = editAnchorRef.current;
+        if (!current || current.id !== message.id || !iframe || !anchor) return;
+        const r = message.rect;
+        const iframeRect = iframe.getBoundingClientRect();
+        const s = frameScaleRef.current;
+        anchor.style.top = `${iframeRect.top + r.top * s}px`;
+        anchor.style.left = `${iframeRect.left + (r.left + r.width / 2) * s}px`;
+        sizeAnchor(anchor, r);
+        window.dispatchEvent(new Event("scroll"));
+      }
+
       if (type === `${PREFIX}mark-click`) {
         onSelectRef.current?.(message.id);
       }
@@ -1365,6 +1500,10 @@ export function useHtmlAnnotation({
         onZoomWheelRef.current?.(message.deltaY);
       }
 
+      if (type === `${PREFIX}page-number`) {
+        onPageNumberRef.current?.(message.total > 0 ? { current: message.current, total: message.total } : null);
+      }
+
       if (type === `${PREFIX}page-change`) {
         onPageChangeRef.current?.(message.pageUrl);
       }
@@ -1377,8 +1516,12 @@ export function useHtmlAnnotation({
         anchorRef.current.remove();
         anchorRef.current = null;
       }
+      if (editAnchorRef.current) {
+        editAnchorRef.current.remove();
+        editAnchorRef.current = null;
+      }
     };
-  }, [post, iframeRef, positionAnchor, onResize, getOrCreateAnchor, applyTargetRemoval]);
+  }, [post, iframeRef, positionAnchor, positionEditAnchor, closeEditingPopover, sizeAnchor, onResize, getOrCreateAnchor, applyTargetRemoval]);
 
   useEffect(() => {
     if (enabled) return;
@@ -1390,8 +1533,16 @@ export function useHtmlAnnotation({
     pendingAnchorRef.current = null;
     anchorRef.current?.remove();
     anchorRef.current = null;
+    closeEditingPopover();
     post({ type: `${PREFIX}cancel-selection` });
-  }, [enabled, post]);
+  }, [enabled, post, closeEditingPopover]);
+
+  useEffect(() => {
+    if (!editingPopover) return;
+    if (!annotations.some((a) => a.id === editingPopover.id)) {
+      closeEditingPopover();
+    }
+  }, [annotations, editingPopover, closeEditingPopover]);
 
   const scrollClearRef = useRef(scrollClear);
   scrollClearRef.current = scrollClear;
@@ -1617,6 +1768,25 @@ export function useHtmlAnnotation({
     pendingContextRef.current = null;
   }, [post]);
 
+  const handleEditSubmit = useCallback(
+    (text: string, images?: ImageAttachment[], mentions?: readonly string[]) => {
+      const current = editingPopoverRef.current;
+      if (!current || !enabledRef.current || !onEditRef.current) return;
+      const updates: Partial<Annotation> = {
+        text,
+        ...(images !== undefined || (current.initialImages?.length ?? 0) > 0 ? { images } : {}),
+        ...(mentions && mentions.length > 0 ? { mentions } : {}),
+      };
+      onEditRef.current(current.id, updates);
+      closeEditingPopover();
+    },
+    [closeEditingPopover],
+  );
+
+  const handleEditClose = useCallback(() => {
+    closeEditingPopover();
+  }, [closeEditingPopover]);
+
   const removeDraftTarget = useCallback(
     (key: string) => {
       if (!enabledRef.current) return;
@@ -1808,6 +1978,7 @@ export function useHtmlAnnotation({
     pinVisible: pinVisible || !commentPopover,
     composerAutoFocus: !composerWasHidden,
     commentPopover,
+    editingPopover,
     quickLabelPicker,
     handleAnnotate,
     handleQuickLabel,
@@ -1816,6 +1987,8 @@ export function useHtmlAnnotation({
     handleCommentSubmit,
     handleCommentLooksGood,
     handleCommentClose,
+    handleEditSubmit,
+    handleEditClose,
     handleFloatingQuickLabel,
     handleQuickLabelPickerDismiss,
     removeHighlight,

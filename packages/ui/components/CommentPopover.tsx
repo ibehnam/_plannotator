@@ -79,8 +79,10 @@ interface CommentPopoverProps {
   contextText: string;
   /** Whether this is a global comment */
   isGlobal: boolean;
-  /** Pre-filled text (for type-to-comment) */
+  /** Pre-filled text (for type-to-comment or editing an existing comment) */
   initialText?: string;
+  /** Pre-filled attachments (for editing an existing comment) */
+  initialImages?: ImageAttachment[];
   /**
    * Called on submit with comment text and optional images. The third
    * argument carries the mention ids the body still tags, and is passed ONLY
@@ -458,6 +460,7 @@ export const CommentPopover: React.FC<CommentPopoverProps> = ({
   contextText,
   isGlobal,
   initialText = '',
+  initialImages,
   onSubmit,
   onQuickLookGood,
   onDraftChange,
@@ -516,7 +519,7 @@ export const CommentPopover: React.FC<CommentPopoverProps> = ({
   const [openedAt, setOpenedAt] = useState(commentDraftEpoch);
   const [initialDraft] = useState(() => (draftKey ? draftStore.get(draftKey) : undefined));
   const [text, setText] = useState(initialDraft?.text ?? initialText);
-  const [images, setImages] = useState<ImageAttachment[]>(allowImages ? initialDraft?.images ?? [] : []);
+  const [images, setImages] = useState<ImageAttachment[]>(allowImages ? initialDraft?.images ?? initialImages ?? [] : []);
   const [picturesPending, setPicturesPending] = useState(false);
   const hostDraft = useHostCommentDraft(isGlobal ? draftKey : undefined, text, allowImages ? images : [], (draft) => {
     setText(draft.text);
@@ -530,6 +533,12 @@ export const CommentPopover: React.FC<CommentPopoverProps> = ({
   const hasUnsavedContent = hasUnsavedCommentContent(text, allowImages ? images : []);
   const hasUnsavedContentRef = useRef(hasUnsavedContent);
   hasUnsavedContentRef.current = hasUnsavedContent;
+  const initialImagesCount = allowImages ? (initialImages?.length ?? 0) : 0;
+  const blocksOutsideClose = !draftKey && (initialText.length > 0 || initialImagesCount > 0)
+    ? text !== initialText || (allowImages ? images.length !== initialImagesCount || images.some((img, i) => img.path !== initialImages?.[i]?.path) : false)
+    : hasUnsavedContent;
+  const blocksOutsideCloseRef = useRef(blocksOutsideClose);
+  blocksOutsideCloseRef.current = blocksOutsideClose;
   // The card (below) keeps the whole box inside the window; the popover keeps its own rule.
   const { dragPosition, dragHandleProps, wasDragged, reset: resetDrag } = useDraggable(popoverRef, { keepInside: card });
   const openingFocusRef = useRef<HTMLElement | null>(
@@ -609,20 +618,22 @@ export const CommentPopover: React.FC<CommentPopoverProps> = ({
   useEffect(() => {
     const nextDraft = draftKey ? draftStore.get(draftKey) : undefined;
     setText(nextDraft?.text ?? initialText);
-    setImages(allowImages ? nextDraft?.images ?? [] : []);
+    setImages(allowImages ? nextDraft?.images ?? initialImages ?? [] : []);
     setPresetIndex(null);
-  }, [draftKey, initialText, allowImages]);
+  }, [draftKey, initialText, initialImages, allowImages]);
 
   useCommentDraftSync(draftKey, text, allowImages ? images : [], openedAt);
   // `resetCommentDrafts()` (a host's change of person) while this box is open: the last person's words go from the
   // screen, and what is typed next is kept as the new session's.
   const initialTextRef = useRef(initialText);
   initialTextRef.current = initialText;
+  const initialImagesRef = useRef(initialImages);
+  initialImagesRef.current = initialImages;
   useEffect(() => onCommentDraftsReset(() => {
     setText(initialTextRef.current);
-    setImages([]);
+    setImages(allowImages ? initialImagesRef.current ?? [] : []);
     setOpenedAt(commentDraftEpoch());
-  }), []);
+  }), [allowImages]);
 
   useEffect(() => {
     onDraftChange?.(text, allowImages ? images : undefined);
@@ -746,7 +757,7 @@ export const CommentPopover: React.FC<CommentPopoverProps> = ({
       // Don't close if clicking inside a child portal (AttachmentsButton, ImageAnnotator, etc.)
       const el = target as HTMLElement;
       if (el.closest?.('[data-popover-layer]')) return;
-      if (hasUnsavedContentRef.current) return;
+      if (blocksOutsideCloseRef.current) return;
       // A same-document multi-select target receives pointerdown before click.
       // Preserve the existing draft so the following Shift-click can extend
       // it instead of silently replacing it with a new one.
@@ -1536,6 +1547,12 @@ export const CommentPopover: React.FC<CommentPopoverProps> = ({
           }
       }
       onPointerDown={(e) => e.stopPropagation()}
+      onKeyDown={(e) => {
+        if (e.key !== 'Escape' || e.defaultPrevented || isImeCompositionKey(e)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        handleClose();
+      }}
     >
       <style>{`
         @keyframes comment-popover-in {

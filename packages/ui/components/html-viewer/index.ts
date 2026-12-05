@@ -20,6 +20,7 @@ export {
   formatBridgeProtocolWarning,
   type BridgeProtocolVerdict,
   type HtmlContentWidth,
+  type HtmlPageNumber,
   type HtmlPagePlace,
   type HtmlScrollClear,
 } from "./useHtmlAnnotation";
