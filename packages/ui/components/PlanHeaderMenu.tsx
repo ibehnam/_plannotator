@@ -21,9 +21,11 @@ interface PlanHeaderMenuProps {
   onOpenExport: () => void;
   onCopyAgentInstructions: () => void;
   onDownloadAnnotations: () => void;
+  onDownloadNotesJson?: () => void;
   onPrint: () => void;
   onCopyShareLink: () => void;
   onOpenImport: () => void;
+  importNotesEnabled?: boolean;
   onSaveToObsidian: () => void;
   onSaveToBear: () => void;
   onSaveToOctarine: () => void;
@@ -57,9 +59,11 @@ export const PlanHeaderMenu: React.FC<PlanHeaderMenuProps> = ({
   onOpenExport,
   onCopyAgentInstructions,
   onDownloadAnnotations,
+  onDownloadNotesJson,
   onPrint,
   onCopyShareLink,
   onOpenImport,
+  importNotesEnabled = false,
   onSaveToObsidian,
   onSaveToBear,
   onSaveToOctarine,
@@ -199,8 +203,29 @@ export const PlanHeaderMenu: React.FC<PlanHeaderMenuProps> = ({
               onDownloadAnnotations();
             }}
             icon={<DownloadIcon />}
-            label="Download Annotations"
+            label="Download Annotations (.md)"
           />
+          {onDownloadNotesJson && (
+            <ActionMenuItem
+              onClick={() => {
+                closeMenu();
+                onDownloadNotesJson();
+              }}
+              icon={<DownloadIcon />}
+              label="Download Notes (.json)"
+              subtitle="Lossless format for re-importing later"
+            />
+          )}
+          {(importNotesEnabled || sharingEnabled) && (
+            <ActionMenuItem
+              onClick={() => {
+                closeMenu();
+                onOpenImport();
+              }}
+              icon={<ImportIcon />}
+              label={importNotesEnabled ? 'Import Notes' : 'Import Review'}
+            />
+          )}
           <ActionMenuItem
             onClick={() => {
               closeMenu();
@@ -218,16 +243,6 @@ export const PlanHeaderMenu: React.FC<PlanHeaderMenuProps> = ({
               }}
               icon={<LinkIcon />}
               label="Copy Share Link"
-            />
-          )}
-          {sharingEnabled && (
-            <ActionMenuItem
-              onClick={() => {
-                closeMenu();
-                onOpenImport();
-              }}
-              icon={<ImportIcon />}
-              label="Import Review"
             />
           )}
 

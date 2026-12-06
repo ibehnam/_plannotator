@@ -150,6 +150,14 @@
     (`data-pn-pdf-zoom`) so word-level PDF text-layer spans paint as one seamless bar per line without
     rounded corner notches or doubled-alpha overlap seams, while keeping distinct lines, column gutters,
     and general HTML highlight rects untouched.
+47. **Rounded-square marker badges and lossless JSON / Markdown notes import-export**
+    (`bridge-script.ts`, `notesExchange.ts`, `ExportModal.tsx`, `ImportModal.tsx`, `PlanHeaderMenu.tsx`,
+    `AppHeader.tsx`, `App.tsx`): replaces the speech-bubble `.pn-marker-icon` SVG with a centered
+    rounded-square badge (`viewBox="0 0 24 24"`, no tail); adds lossless `plannotator-notes` v1 JSON
+    export alongside existing Markdown export (with document-derived filenames) and an always-available
+    Import Notes flow (Options menu + Export modal, not gated on `sharingEnabled`) that imports both
+    `.json` and `.md` exports (file upload, drag-and-drop, or paste; Merge or Replace), immediately
+    restoring highlights, badge numbers, and drafts on PDF/HTML and Markdown documents.
 
 `main` mirrors `upstream/main` and is never committed to.
 
@@ -198,7 +206,8 @@ files and the DOM list as the patch left them, its own suites run. Every suite b
 | 43 | `bf329bba0` | without | `srcdoc`, `htmlPinpointProtocol` |
 | 44 | `c5a47bf9a` | without | `htmlPinpointProtocol` |
 | 45 | `a9e0d0ff9` | without | `srcdoc` |
-| 46 | `HEAD` | without | `srcdoc` |
+| 46 | `b9ba115bc` | without | `srcdoc` |
+| 47 | `HEAD` | without | `srcdoc`, `notesExchange` |
 
 `apps/hook/hooks/mod/plan-review-gate` passes without 35 by design: it guards upstream's mod, not the patch.
 Patches 37 and 39 were checked on 2026-11-26 (`mine` at `0edc5ab5f`, on the build host, in a scratch tree, after the

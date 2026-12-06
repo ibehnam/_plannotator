@@ -5955,4 +5955,10 @@ describe.if(hasDom)("bridge start mode (the srcdoc tag)", () => {
     expect(html).toContain(".pn-hl-comment { background: oklch(0.70 0.18 60 / 0.28); }");
     expect(html).not.toContain(".pn-hl-comment { background: oklch(0.70 0.18 60 / 0.28); border-bottom:");
   });
+
+  test("placed marker icon renders a rounded square badge without a speech-bubble tail", () => {
+    const html = buildSrcdocInjection({ tokens: {}, isLight: true, hostTheme: false, diffActive: false });
+    expect(html).toContain('class="pn-marker-icon" viewBox="0 0 24 24"');
+    expect(html).toContain("M4.5 1.5H19.5A3 3 0 0 1 22.5 4.5V19.5A3 3 0 0 1 19.5 22.5H4.5A3 3 0 0 1 1.5 19.5V4.5A3 3 0 0 1 4.5 1.5Z");
+  });
 });

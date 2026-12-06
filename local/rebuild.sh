@@ -92,6 +92,7 @@ suites=(
   apps/hook/server/detect-origin.test.ts
   packages/shared/comment-presets.test.ts
   packages/ui/utils/contentZoom.test.ts
+  packages/ui/utils/notesExchange.test.ts
   packages/ui/components/CommentPopover.within.test.ts
   packages/ui/components/CommentPopover.within.dom.test.tsx
 )

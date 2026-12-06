@@ -2065,7 +2065,7 @@ ${SANDBOX_SHIM_SCRIPT}
     '.pn-marker[data-pn-range][data-selected="true"] { transform: translate(-100%, -100%) scale(1.08); }',
     '.pn-marker-icon { pointer-events: none; display: block; position: absolute; top: 0; left: 0; width: 100%; height: 100%; }',
     '.pn-marker-icon path { fill: var(--pn-accent, #d97757); fill-opacity: 0.28; stroke: var(--pn-accent, #d97757); stroke-opacity: 0.55; stroke-width: 1.4; transition: fill-opacity 0.12s ease, stroke-opacity 0.12s ease; }',
-    '.pn-marker-num { pointer-events: none; position: relative; transform: translate(-0.25px, -1px); color: #141414; opacity: 0.85; text-shadow: 0 0 2px rgba(255,255,255,0.92), 0 0 1px rgba(255,255,255,0.96); font: 700 7.5px/1 system-ui, -apple-system, sans-serif; letter-spacing: -0.02em; user-select: none; transition: opacity 0.12s ease; }',
+    '.pn-marker-num { pointer-events: none; position: relative; color: #141414; opacity: 0.85; text-shadow: 0 0 2px rgba(255,255,255,0.92), 0 0 1px rgba(255,255,255,0.96); font: 700 7.5px/1 system-ui, -apple-system, sans-serif; letter-spacing: -0.02em; user-select: none; transition: opacity 0.12s ease; }',
     '.pn-marker:hover .pn-marker-icon path, .pn-marker[data-selected="true"] .pn-marker-icon path { fill-opacity: 0.45; stroke-opacity: 0.95; }',
     '.pn-marker:hover .pn-marker-num, .pn-marker[data-selected="true"] .pn-marker-num { opacity: 0.95; }',
     '@keyframes pn-marker-in { from { opacity: 0; } to { opacity: 1; } }',
@@ -2074,8 +2074,8 @@ ${SANDBOX_SHIM_SCRIPT}
     '@media print { .pn-layer { display: none !important; } }'
   ].join('\\n');
 
-  // Product-owned speech-bubble marker (26x25 box, accent fill, white stroke).
-  var MARKER_SVG = '<svg class="pn-marker-icon" viewBox="0 0 26 25" aria-hidden="true" focusable="false"><path d="M13 1.1C6.55 1.1 1.4 5.83 1.4 11.62c0 3.62 2.02 6.8 5.08 8.68l-0.85 3.5 4.28-2.02c1.01 0.25 2.05 0.38 3.09 0.38 6.45 0 11.6-4.73 11.6-10.54C24.6 5.83 19.45 1.1 13 1.1Z"/></svg>';
+  // Product-owned compact rounded-square marker badge (24x24 box, accent fill & stroke).
+  var MARKER_SVG = '<svg class="pn-marker-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4.5 1.5H19.5A3 3 0 0 1 22.5 4.5V19.5A3 3 0 0 1 19.5 22.5H4.5A3 3 0 0 1 1.5 19.5V4.5A3 3 0 0 1 4.5 1.5Z"/></svg>';
 
   var overlayHostEl = null;
   var overlayRootEl = null; // shadow root, or the host itself when unavailable

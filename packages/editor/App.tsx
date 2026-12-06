@@ -57,6 +57,14 @@ import { DocumentAIChatPanel } from '@plannotator/ui/components/ai/DocumentAICha
 import { SparklesIcon } from '@plannotator/ui/components/SparklesIcon';
 import { ExportModal } from '@plannotator/ui/components/ExportModal';
 import { ImportModal } from '@plannotator/ui/components/ImportModal';
+import {
+  mergeImportedAnnotations,
+  notesExportFilename,
+  parseImportedNotes,
+  serializeNotesJson,
+  type NotesImportMode,
+  type NotesImportOutcome,
+} from '@plannotator/ui/utils/notesExchange';
 import { ConfirmDialog } from '@plannotator/ui/components/ConfirmDialog';
 import { Annotation, AnnotationType, Block, EditorMode, type CodeAnnotation, type DocumentRenderAs, type InputMethod, type ImageAttachment, type ActionsLabelMode } from '@plannotator/ui/types';
 import { NativeDiagramProvider } from '@plannotator/ui/components/diagram/NativeDiagramProvider';
@@ -6161,17 +6169,127 @@ const App: React.FC = () => {
   const handleCallbackApprove = React.useCallback(() => callCallback(CallbackAction.Approve), [callCallback]);
   const handleCallbackFeedback = React.useCallback(() => callCallback(CallbackAction.Feedback), [callCallback]);
 
+  const exportDocumentName = linkedDocHook.filepath || sourceFilePath || fileBrowser.activeFile || undefined;
+
+  const getCurrentNotesJson = () =>
+    serializeNotesJson({
+      annotations,
+      globalAttachments,
+      codeAnnotations,
+      documentName: exportDocumentName,
+    });
+
   // Quick-save handlers for export dropdown and keyboard shortcut
   const handleDownloadAnnotations = () => {
     const output = getCurrentFeedbackPayload();
-    const blob = new Blob([output], { type: 'text/plain' });
+    const blob = new Blob([output], { type: 'text/markdown;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = 'annotations.md';
+    a.download = notesExportFilename(exportDocumentName, 'md');
     a.click();
     URL.revokeObjectURL(url);
-    toast.success('Downloaded annotations');
+    toast.success('Downloaded annotations (.md)');
+  };
+
+  const handleDownloadNotesJson = () => {
+    const output = getCurrentNotesJson();
+    const blob = new Blob([output], { type: 'application/json;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = notesExportFilename(exportDocumentName, 'json');
+    a.click();
+    URL.revokeObjectURL(url);
+    toast.success('Downloaded notes (.json)');
+  };
+
+  const handleImportNotes = (raw: string, mode: NotesImportMode): NotesImportOutcome => {
+    if (documentReadOnly) {
+      return { success: false, importedCount: 0, skippedDuplicates: 0, mode, error: 'Document is read-only.' };
+    }
+    const parsed = parseImportedNotes(raw);
+    if (!parsed.ok) {
+      return { success: false, importedCount: 0, skippedDuplicates: 0, mode, error: parsed.error };
+    }
+
+    const { next, added, skippedDuplicates } = mergeImportedAnnotations(
+      annotationsRef.current,
+      parsed.annotations,
+      mode,
+    );
+
+    let importedAttachments = 0;
+    let importedCodeAnnotations = 0;
+
+    if (mode === 'replace') {
+      annotationHistory.clear();
+      // Clear before updating state so clear-marks lands ahead of HtmlViewer's sync-annotations effect.
+      viewerRef.current?.clearAllHighlights();
+      setAnnotations(next);
+      setGlobalAttachments(parsed.globalAttachments);
+      setCodeAnnotations(parsed.codeAnnotations);
+      importedAttachments = parsed.globalAttachments.length;
+      importedCodeAnnotations = parsed.codeAnnotations.length;
+    } else {
+      if (added.length > 0) {
+        setAnnotations(next);
+      }
+      if (parsed.globalAttachments.length > 0) {
+        const existingPaths = new Set(globalAttachments.map((g) => g.path));
+        const extraGlobal = parsed.globalAttachments.filter((g) => !existingPaths.has(g.path));
+        importedAttachments = extraGlobal.length;
+        if (extraGlobal.length > 0) {
+          setGlobalAttachments((prev) => {
+            const paths = new Set(prev.map((g) => g.path));
+            const extra = extraGlobal.filter((g) => !paths.has(g.path));
+            return extra.length > 0 ? [...prev, ...extra] : prev;
+          });
+        }
+      }
+      if (parsed.codeAnnotations.length > 0) {
+        const existingKeys = new Set(codeAnnotations.map((c) => `${c.filePath}:${c.lineStart}-${c.lineEnd}:${c.text ?? ''}`));
+        const extraCode = parsed.codeAnnotations.filter(
+          (c) => !existingKeys.has(`${c.filePath}:${c.lineStart}-${c.lineEnd}:${c.text ?? ''}`),
+        );
+        importedCodeAnnotations = extraCode.length;
+        if (extraCode.length > 0) {
+          setCodeAnnotations((prev) => {
+            const keys = new Set(prev.map((c) => `${c.filePath}:${c.lineStart}-${c.lineEnd}:${c.text ?? ''}`));
+            const extra = extraCode.filter(
+              (c) => !keys.has(`${c.filePath}:${c.lineStart}-${c.lineEnd}:${c.text ?? ''}`),
+            );
+            return extra.length > 0 ? [...prev, ...extra] : prev;
+          });
+        }
+      }
+    }
+
+    const toPaint = (mode === 'replace' ? next : added).filter(annotationOwnsHighlight);
+    if (toPaint.length > 0) {
+      setTimeout(() => {
+        viewerRef.current?.applySharedAnnotations(toPaint);
+      }, 60);
+    }
+
+    if (added.length > 0 || importedAttachments > 0 || importedCodeAnnotations > 0) {
+      scheduleDraftSave();
+      if (window.innerWidth >= 768) {
+        setRightSidebarTab('annotations');
+        setIsPanelOpen(true);
+      }
+    }
+
+    return {
+      success: true,
+      format: parsed.format,
+      importedCount: added.length,
+      ...(importedAttachments > 0 ? { importedAttachments } : {}),
+      ...(importedCodeAnnotations > 0 ? { importedCodeAnnotations } : {}),
+      skippedDuplicates,
+      mode,
+      documentName: parsed.documentName,
+    };
   };
 
   const handleQuickSaveToNotes = async (target: 'obsidian' | 'bear' | 'octarine' | 'notion') => {
@@ -6478,7 +6596,7 @@ const App: React.FC = () => {
       const tag = (e.target as HTMLElement)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA') return;
 
-      if (showExport ||
+      if (showExport || showImport ||
           showSourceFileEditWarning ||
           showExitWarning || showPermissionModeSetup || pendingPasteImage) return;
 
@@ -6517,7 +6635,7 @@ const App: React.FC = () => {
     window.addEventListener('keydown', handleSaveShortcut);
     return () => window.removeEventListener('keydown', handleSaveShortcut);
   }, [
-    showExport, showSourceFileEditWarning, showExitWarning,
+    showExport, showImport, showSourceFileEditWarning, showExitWarning,
     showPermissionModeSetup, pendingPasteImage,
     submitted, isApiMode, documentReadOnly, isEditingMarkdown, handleSaveEditedSourceFile, displayedMarkdown, annotationsOutput,
   ]);
@@ -6533,7 +6651,7 @@ const App: React.FC = () => {
   // Cmd/Ctrl+P keyboard shortcut — print the active document
   useEffect(() => {
     const handlePrintShortcut = (e: KeyboardEvent) => {
-      const blocked = showExport ||
+      const blocked = showExport || showImport ||
           showSourceFileEditWarning ||
           showExitWarning || showPermissionModeSetup || !!pendingPasteImage || submitted;
       if (!shouldPrintOnKey(e, blocked)) return;
@@ -6545,7 +6663,7 @@ const App: React.FC = () => {
     window.addEventListener('keydown', handlePrintShortcut);
     return () => window.removeEventListener('keydown', handlePrintShortcut);
   }, [
-    showExport, showSourceFileEditWarning, showExitWarning,
+    showExport, showImport, showSourceFileEditWarning, showExitWarning,
     showPermissionModeSetup, pendingPasteImage, submitted, handlePrint,
   ]);
 
@@ -6562,6 +6680,7 @@ const App: React.FC = () => {
     handleAnnotateExit,
     handleQuickSaveToNotes,
     handleDownloadAnnotations,
+    handleDownloadNotesJson,
     handleCopyAgentInstructions,
     handleCopyShareLink,
     getAgentWarning,
@@ -6575,6 +6694,7 @@ const App: React.FC = () => {
     handleAnnotateExit,
     handleQuickSaveToNotes,
     handleDownloadAnnotations,
+    handleDownloadNotesJson,
     handleCopyAgentInstructions,
     handleCopyShareLink,
     getAgentWarning,
@@ -6963,6 +7083,7 @@ const App: React.FC = () => {
     if (compactDecisionConfirm !== null && !compactConfirmItem) setCompactDecisionConfirm(null);
   }, [compactComposerItem, compactConfirmItem, compactDecisionComposer, compactDecisionConfirm]);
   const handleHeaderDownloadAnnotations = useCallback(() => headerHandlersRef.current.handleDownloadAnnotations(), []);
+  const handleHeaderDownloadNotesJson = useCallback(() => headerHandlersRef.current.handleDownloadNotesJson(), []);
   const handleHeaderCopyAgentInstructions = useCallback(() => headerHandlersRef.current.handleCopyAgentInstructions(), []);
   const handleHeaderCopyShareLink = useCallback(() => headerHandlersRef.current.handleCopyShareLink(), []);
   const handleOpenSettings = useCallback(() => setMobileSettingsOpen(true), []);
@@ -7902,9 +8023,11 @@ const App: React.FC = () => {
           onOpenExport={handleOpenExport}
           onCopyAgentInstructions={handleHeaderCopyAgentInstructions}
           onDownloadAnnotations={handleHeaderDownloadAnnotations}
+          onDownloadNotesJson={handleHeaderDownloadNotesJson}
           onPrint={handlePrint}
           onCopyShareLink={handleHeaderCopyShareLink}
           onOpenImport={handleOpenImport}
+          importNotesEnabled={!documentReadOnly}
           onSaveToObsidian={handleSaveToObsidian}
           onSaveToBear={handleSaveToBear}
           onSaveToOctarine={handleSaveToOctarine}
@@ -8621,6 +8744,9 @@ const App: React.FC = () => {
               ? getCurrentFeedbackPayload()
               : ''
           }
+          annotationsJson={showExport ? getCurrentNotesJson() : undefined}
+          documentName={exportDocumentName}
+          onOpenImport={documentReadOnly ? undefined : handleOpenImport}
           annotationCount={allAnnotations.length + codeAnnotations.length}
           taterSprite={taterMode ? <TaterSpritePullup /> : undefined}
           sharingEnabled={canShareCurrentSession}
@@ -8636,6 +8762,9 @@ const App: React.FC = () => {
           onClose={() => setShowImport(false)}
           onImport={importFromShareUrl}
           shareBaseUrl={shareBaseUrl}
+          sharingEnabled={canShareCurrentSession}
+          onImportNotes={documentReadOnly ? undefined : handleImportNotes}
+          existingAnnotationCount={annotations.length}
         />
 
         {/* Unsaved source-file edit warning dialog */}

@@ -13,6 +13,7 @@ import { getOctarineSettings } from '../utils/octarine';
 import { getNotionParentPageId, isNotionAvailable } from '../utils/notion';
 import { wrapFeedbackForAgent } from '../utils/parser';
 import { copyTextToClipboard } from '../utils/clipboard';
+import { notesExportFilename } from '../utils/notesExchange';
 import { noteServerSessionMismatch, withServerSession } from '../utils/serverSession';
 import { OverlayScrollArea } from './OverlayScrollArea';
 
@@ -57,6 +58,12 @@ interface ExportModalProps {
   /** Generate a short URL on demand (user clicks "Create short link") */
   onGenerateShortUrl?: () => void | Promise<unknown>;
   annotationsOutput: string;
+  /** Lossless JSON snapshot of current notes for re-importable download. */
+  annotationsJson?: string;
+  /** Current document name/path used to derive download filenames. */
+  documentName?: string;
+  /** Optional shortcut to switch straight to the Import Notes dialog. */
+  onOpenImport?: () => void;
   annotationCount: number;
   taterSprite?: React.ReactNode;
   sharingEnabled?: boolean;
@@ -89,6 +96,9 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   shortUrlError = '',
   onGenerateShortUrl,
   annotationsOutput,
+  annotationsJson,
+  documentName,
+  onOpenImport,
   annotationCount,
   taterSprite,
   sharingEnabled = true,
@@ -120,6 +130,20 @@ export const ExportModal: React.FC<ExportModalProps> = ({
       setSavedUrls({});
     }
   }, [isOpen]);
+
+  // Close on Escape
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !e.defaultPrevented && !e.isComposing) {
+        e.preventDefault();
+        e.stopPropagation();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, onClose]);
 
   if (!isOpen) return null;
 
@@ -155,11 +179,22 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   const hashUnavailable = !shareUrl && !!onGenerateShortUrl;
 
   const handleDownloadAnnotations = () => {
-    const blob = new Blob([annotationsOutput], { type: 'text/plain' });
+    const blob = new Blob([annotationsOutput], { type: 'text/markdown;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = 'annotations.md';
+    a.download = notesExportFilename(documentName, 'md');
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleDownloadJson = () => {
+    if (!annotationsJson) return;
+    const blob = new Blob([annotationsJson], { type: 'application/json;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = notesExportFilename(documentName, 'json');
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -622,28 +657,69 @@ export const ExportModal: React.FC<ExportModalProps> = ({
               )}
             </div>
           ) : (
-            <pre className="bg-muted rounded-lg p-4 text-xs font-mono leading-relaxed overflow-x-auto whitespace-pre-wrap">
-              {annotationsOutput}
-            </pre>
+            <div className="space-y-3">
+              {annotationsJson && (
+                <p className="text-xs text-muted-foreground">
+                  Download JSON to save and resume later with exact highlight positions, or Markdown for human/agent reading — both formats can be re-imported.
+                </p>
+              )}
+              <pre className="bg-muted rounded-lg p-4 text-xs font-mono leading-relaxed overflow-x-auto whitespace-pre-wrap">
+                {annotationsOutput}
+              </pre>
+            </div>
           )}
         </div>
         </OverlayScrollArea>
 
         {/* Footer actions - only show for Annotations tab */}
         {activeTab === 'annotations' && (
-          <div className="p-4 border-t border-border flex justify-end gap-2">
-            <button
-              onClick={handleCopyAnnotations}
-              className="px-3 py-1.5 rounded-md text-xs font-medium bg-muted hover:bg-muted/80 transition-colors"
-            >
-              {copied === 'annotations' ? 'Copied!' : 'Copy'}
-            </button>
-            <button
-              onClick={handleDownloadAnnotations}
-              className="px-3 py-1.5 rounded-md text-xs font-medium bg-primary text-primary-foreground hover:opacity-90 transition-opacity"
-            >
-              Download Annotations
-            </button>
+          <div className="p-4 border-t border-border flex items-center justify-between gap-2">
+            <div>
+              {onOpenImport && (
+                <button
+                  type="button"
+                  data-export-open-import="true"
+                  onClick={() => {
+                    onClose();
+                    onOpenImport();
+                  }}
+                  className="px-3 py-1.5 rounded-md text-xs font-medium bg-muted hover:bg-muted/80 transition-colors"
+                >
+                  Import Notes…
+                </button>
+              )}
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={handleCopyAnnotations}
+                className="px-3 py-1.5 rounded-md text-xs font-medium bg-muted hover:bg-muted/80 transition-colors"
+              >
+                {copied === 'annotations' ? 'Copied!' : 'Copy'}
+              </button>
+              <button
+                type="button"
+                data-download-markdown="true"
+                onClick={handleDownloadAnnotations}
+                className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
+                  annotationsJson
+                    ? 'bg-muted hover:bg-muted/80'
+                    : 'bg-primary text-primary-foreground hover:opacity-90'
+                }`}
+              >
+                {annotationsJson ? 'Download Markdown' : 'Download Annotations'}
+              </button>
+              {annotationsJson && (
+                <button
+                  type="button"
+                  data-download-json="true"
+                  onClick={handleDownloadJson}
+                  className="px-3 py-1.5 rounded-md text-xs font-medium bg-primary text-primary-foreground hover:opacity-90 transition-opacity"
+                >
+                  Download JSON
+                </button>
+              )}
+            </div>
           </div>
         )}
       </div>

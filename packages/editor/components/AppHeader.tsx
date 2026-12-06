@@ -165,9 +165,11 @@ interface AppHeaderProps {
   onOpenExport: () => void;
   onCopyAgentInstructions: () => void;
   onDownloadAnnotations: () => void;
+  onDownloadNotesJson?: () => void;
   onPrint: () => void;
   onCopyShareLink: () => void;
   onOpenImport: () => void;
+  importNotesEnabled?: boolean;
   onSaveToObsidian: () => void;
   onSaveToBear: () => void;
   onSaveToOctarine: () => void;
@@ -260,9 +262,11 @@ export const AppHeader = React.memo<AppHeaderProps>(({
   onOpenExport,
   onCopyAgentInstructions,
   onDownloadAnnotations,
+  onDownloadNotesJson,
   onPrint,
   onCopyShareLink,
   onOpenImport,
+  importNotesEnabled = false,
   onSaveToObsidian,
   onSaveToBear,
   onSaveToOctarine,
@@ -534,9 +538,11 @@ export const AppHeader = React.memo<AppHeaderProps>(({
           onOpenExport={onOpenExport}
           onCopyAgentInstructions={onCopyAgentInstructions}
           onDownloadAnnotations={onDownloadAnnotations}
+          onDownloadNotesJson={onDownloadNotesJson}
           onPrint={onPrint}
           onCopyShareLink={onCopyShareLink}
           onOpenImport={onOpenImport}
+          importNotesEnabled={importNotesEnabled}
           onSaveToObsidian={onSaveToObsidian}
           onSaveToBear={onSaveToBear}
           onSaveToOctarine={onSaveToOctarine}
