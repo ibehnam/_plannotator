@@ -3066,6 +3066,63 @@ ${SANDBOX_SHIM_SCRIPT}
     return a.left <= b.left && a.top <= b.top && rectRight(a) >= rectRight(b) && rectBottom(a) >= rectBottom(b);
   }
 
+  // Whether two rects share a visual line and touch or overlap horizontally
+  // (e.g. adjacent word spans in a PDF text layer or inline elements like
+  // <em>/<a>/<code>). Stacked lines and separated columns stay distinct.
+  function sameLineAndAdjacent(a, b) {
+    var hA = a.bottom - a.top;
+    var hB = b.bottom - b.top;
+    var minH = Math.min(hA, hB);
+    var maxH = Math.max(hA, hB);
+    if (minH <= 0) return false;
+    var vOverlap = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+    if (vOverlap < 0.6 * minH) return false;
+    var vTol = Math.max(2.5, 0.25 * maxH);
+    if (Math.abs(a.top - b.top) > vTol || Math.abs(a.bottom - b.bottom) > vTol) return false;
+    var hTol = Math.max(2, 0.15 * minH);
+    return b.left <= a.right + hTol && a.left <= b.right + hTol;
+  }
+
+  // Merge touching or overlapping rects on the same visual line so multi-word
+  // and multi-span highlights paint as one seamless bar per line without
+  // corner notches or doubled-alpha overlap seams.
+  function mergeAdjacentLineRects(rects) {
+    if (rects.length < 2) return rects;
+    var merged = [];
+    for (var i = 0; i < rects.length; i++) {
+      var r = rects[i];
+      var right = rectRight(r);
+      var bottom = rectBottom(r);
+      var cur = {
+        left: r.left,
+        top: r.top,
+        right: right,
+        bottom: bottom,
+        width: right - r.left,
+        height: bottom - r.top
+      };
+      var changed = true;
+      while (changed) {
+        changed = false;
+        for (var j = merged.length - 1; j >= 0; j--) {
+          if (sameLineAndAdjacent(merged[j], cur)) {
+            cur.left = Math.min(merged[j].left, cur.left);
+            cur.top = Math.min(merged[j].top, cur.top);
+            cur.right = Math.max(merged[j].right, cur.right);
+            cur.bottom = Math.max(merged[j].bottom, cur.bottom);
+            cur.width = cur.right - cur.left;
+            cur.height = cur.bottom - cur.top;
+            merged.splice(j, 1);
+            changed = true;
+            break;
+          }
+        }
+      }
+      merged.push(cur);
+    }
+    return merged;
+  }
+
   // Client rects for a range, bounded by the screen, never by the selection:
   // a cap on the selection left a long selection's tail unpainted,
   // unclickable and unprinted. Every rect is collected (getClientRects() is
@@ -3105,6 +3162,9 @@ ${SANDBOX_SHIM_SCRIPT}
         return (rect.width || 0) > 0 && (rect.height || 0) > 0;
       });
       out = dropContainerRects(out);
+      if (document.documentElement && document.documentElement.hasAttribute('data-pn-pdf-zoom')) {
+        out = mergeAdjacentLineRects(out);
+      }
       tail = out.length ? out[out.length - 1] : null;
       if (scope === undefined) {
         var vw = window.innerWidth;

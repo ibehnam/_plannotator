@@ -145,6 +145,11 @@
 45. **Clean comment highlights without bottom underline** (`bridge-script.ts`, `theme.css`): removes the
     `border-bottom: 2px solid ...` underline from `.pn-hl-comment`, `PRINT_HL_COMMENT`, and
     `.annotation-highlight.comment` so comment highlights paint a clean translucent fill only.
+46. **Merge adjacent same-line highlight rects on PDF pages** (`bridge-script.ts`): merges touching or
+    overlapping client rects on the same visual line in `rangeClientRects` on PDF renders
+    (`data-pn-pdf-zoom`) so word-level PDF text-layer spans paint as one seamless bar per line without
+    rounded corner notches or doubled-alpha overlap seams, while keeping distinct lines, column gutters,
+    and general HTML highlight rects untouched.
 
 `main` mirrors `upstream/main` and is never committed to.
 
@@ -192,7 +197,8 @@ files and the DOM list as the patch left them, its own suites run. Every suite b
 | 42 | `13c6e1963` | without | `comment-presets`, `contentZoom`, `CommentPopover.within`, `CommentPopover.within.dom`, `srcdoc` |
 | 43 | `bf329bba0` | without | `srcdoc`, `htmlPinpointProtocol` |
 | 44 | `c5a47bf9a` | without | `htmlPinpointProtocol` |
-| 45 | `HEAD` | without | `srcdoc` |
+| 45 | `a9e0d0ff9` | without | `srcdoc` |
+| 46 | `HEAD` | without | `srcdoc` |
 
 `apps/hook/hooks/mod/plan-review-gate` passes without 35 by design: it guards upstream's mod, not the patch.
 Patches 37 and 39 were checked on 2026-11-26 (`mine` at `0edc5ab5f`, on the build host, in a scratch tree, after the

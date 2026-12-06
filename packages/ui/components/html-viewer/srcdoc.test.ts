@@ -4684,6 +4684,36 @@ describe.if(hasDom)("bridge theme handler (DOM)", () => {
   const paintedFor = (id: string) =>
     visibleHighlights("pn-hl-comment").filter((el) => el.getAttribute("data-annotation-id") === id);
 
+  test("adjacent same-line highlight rects merge on PDF pages while separate lines and columns stay split", async () => {
+    document.body.innerHTML = "<p>also alters substantive across lines</p>";
+    document.documentElement.setAttribute("data-pn-pdf-zoom", "1");
+    const rects = [
+      rectOf(100, 100, 40, 20),   // 100..140
+      rectOf(140.5, 101, 45, 18), // 140.5..185.5 (same line, 0.5px seam)
+      rectOf(185, 100, 60, 20),   // 185..245 (overlaps by 0.5px)
+      rectOf(400, 100, 50, 20),   // 400..450 (separate column, 155px gap)
+      rectOf(100, 124, 90, 20),   // line 2
+    ];
+    try {
+      await withClientRects(rects, async () => {
+        await markRange("merge-ann", "also alters substantive across lines");
+        const boxes = paintedFor("merge-ann").map((el) => ({
+          left: parseFloat(el.style.left),
+          top: parseFloat(el.style.top),
+          width: parseFloat(el.style.width),
+          height: parseFloat(el.style.height),
+        }));
+        expect(boxes).toEqual([
+          { left: 100, top: 100, width: 145, height: 20 },
+          { left: 400, top: 100, width: 50, height: 20 },
+          { left: 100, top: 124, width: 90, height: 20 },
+        ]);
+      });
+    } finally {
+      document.documentElement.removeAttribute("data-pn-pdf-zoom");
+    }
+  });
+
   test("of 200 rects running past the viewport, those on screen are painted, the ones past the old 48 among them", async () => {
     document.body.innerHTML = "<p>Long selection past the screen</p>";
     const rects = lineRects(200);
