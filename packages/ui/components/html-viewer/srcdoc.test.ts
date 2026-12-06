@@ -5919,4 +5919,10 @@ describe.if(hasDom)("bridge start mode (the srcdoc tag)", () => {
       bridge.frame.remove();
     }
   });
+
+  test("comment highlight style uses a clean fill with no bottom border", () => {
+    const html = buildSrcdocInjection({ tokens: {}, isLight: true, hostTheme: false, diffActive: false });
+    expect(html).toContain(".pn-hl-comment { background: oklch(0.70 0.18 60 / 0.28); }");
+    expect(html).not.toContain(".pn-hl-comment { background: oklch(0.70 0.18 60 / 0.28); border-bottom:");
+  });
 });

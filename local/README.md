@@ -142,6 +142,9 @@
     action wired by `HtmlViewer` to `onDeleteAnnotation` (removing the highlight via `remove-mark` and
     recording undo history); `mark-edit` no longer posts `focus-mark`, so clicking a marker never stacks
     a persistent `.pn-hl-focus` glow on top of `.pn-hl-comment`.
+45. **Clean comment highlights without bottom underline** (`bridge-script.ts`, `theme.css`): removes the
+    `border-bottom: 2px solid ...` underline from `.pn-hl-comment`, `PRINT_HL_COMMENT`, and
+    `.annotation-highlight.comment` so comment highlights paint a clean translucent fill only.
 
 `main` mirrors `upstream/main` and is never committed to.
 
@@ -188,7 +191,8 @@ files and the DOM list as the patch left them, its own suites run. Every suite b
 | 41 | `3519ea206` | without | `srcdoc`, `htmlPinpointProtocol` |
 | 42 | `13c6e1963` | without | `comment-presets`, `contentZoom`, `CommentPopover.within`, `CommentPopover.within.dom`, `srcdoc` |
 | 43 | `bf329bba0` | without | `srcdoc`, `htmlPinpointProtocol` |
-| 44 | `HEAD` | without | `htmlPinpointProtocol` |
+| 44 | `c5a47bf9a` | without | `htmlPinpointProtocol` |
+| 45 | `HEAD` | without | `srcdoc` |
 
 `apps/hook/hooks/mod/plan-review-gate` passes without 35 by design: it guards upstream's mod, not the patch.
 Patches 37 and 39 were checked on 2026-11-26 (`mine` at `0edc5ab5f`, on the build host, in a scratch tree, after the

@@ -2054,7 +2054,7 @@ ${SANDBOX_SHIM_SCRIPT}
   var OVERLAY_CSS = [
     '.pn-layer { position: fixed; inset: 0; pointer-events: none; }',
     '.pn-hl { position: fixed; pointer-events: none; border-radius: 2px; box-sizing: border-box; }',
-    '.pn-hl-comment { background: oklch(0.70 0.18 60 / 0.28); border-bottom: 2px solid var(--pn-accent, #d97757); }',
+    '.pn-hl-comment { background: oklch(0.70 0.18 60 / 0.28); }',
     '.pn-hl-deletion { background: oklch(from var(--pn-destructive, #c0392b) l c h / 0.28); background-image: linear-gradient(to bottom, transparent calc(50% - 1px), var(--pn-destructive, #c0392b) calc(50% - 1px), var(--pn-destructive, #c0392b) calc(50% + 1px), transparent calc(50% + 1px)); }',
     '.pn-hl-focus { background: oklch(from var(--pn-focus-highlight, #4493f8) l c h / 0.35); box-shadow: 0 0 8px oklch(from var(--pn-focus-highlight, #4493f8) l c h / 0.4); }',
     '.pn-hl-draft { background: oklch(from var(--pn-focus-highlight, #4493f8) l c h / 0.22); }',
@@ -7137,7 +7137,7 @@ ${SANDBOX_SHIM_SCRIPT}
   // badges were print-hidden pre-overlay too; parity is highlights-print,
   // markers-don't. Fail-safe: any error tears the layer down and printing
   // proceeds without annotation visuals.
-  var PRINT_HL_COMMENT = 'background:oklch(0.70 0.18 60 / 0.28);border-bottom:2px solid var(--pn-accent, #d97757);';
+  var PRINT_HL_COMMENT = 'background:oklch(0.70 0.18 60 / 0.28);';
   var PRINT_HL_DELETION = 'background:oklch(from var(--pn-destructive, #c0392b) l c h / 0.28);background-image:linear-gradient(to bottom, transparent calc(50% - 1px), var(--pn-destructive, #c0392b) calc(50% - 1px), var(--pn-destructive, #c0392b) calc(50% + 1px), transparent calc(50% + 1px));';
   var printLayerEl = null;
   var retiredPrintLayerEl = null;

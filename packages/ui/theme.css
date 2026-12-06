@@ -1606,7 +1606,6 @@ html.pn-theme-switching *::after {
 
 .annotation-highlight.comment {
   background: oklch(0.70 0.18 60 / 0.3);
-  border-bottom: 2px solid var(--accent);
 }
 
 /* Light mode: softer highlights */
@@ -1958,7 +1957,6 @@ body:has([data-popout="true"]) [data-sidebar-tabs="true"] {
 
 .annotation-highlight.comment {
   background: oklch(0.70 0.18 60 / 0.3);
-  border-bottom: 2px solid var(--accent);
 }
 
 /* Light mode: softer highlights */
