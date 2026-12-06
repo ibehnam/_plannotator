@@ -252,6 +252,7 @@ export interface UseHtmlAnnotationOptions {
   annotations: Annotation[];
   onAddAnnotation?: (ann: Annotation) => void;
   onEditAnnotation?: (id: string, updates: Partial<Annotation>) => void;
+  onDeleteAnnotation?: (id: string) => void;
   onSelectAnnotation?: (id: string | null) => void;
   selectedAnnotationId: string | null;
   mode: EditorMode;
@@ -748,6 +749,7 @@ export function useHtmlAnnotation({
   annotations,
   onAddAnnotation,
   onEditAnnotation,
+  onDeleteAnnotation,
   onSelectAnnotation,
   selectedAnnotationId,
   mode,
@@ -799,6 +801,8 @@ export function useHtmlAnnotation({
   handleEditSubmit: (text: string, images?: ImageAttachment[], mentions?: readonly string[]) => void;
   /** Discard edits and close the inline marker edit popover. */
   handleEditClose: () => void;
+  /** Delete the annotation currently open in the inline marker edit popover. */
+  handleEditDelete: () => void;
   /** Ids this module minted for locally created annotations (create-mark),
    *  for the unanchored union: a minted id the host never listed is a
    *  swapped-out local mark, not a host row. Read-only, stable identity. */
@@ -900,6 +904,8 @@ export function useHtmlAnnotation({
   onAddRef.current = onAddAnnotation;
   const onEditRef = useRef(onEditAnnotation);
   onEditRef.current = onEditAnnotation;
+  const onDeleteRef = useRef(onDeleteAnnotation);
+  onDeleteRef.current = onDeleteAnnotation;
   const onSelectRef = useRef(onSelectAnnotation);
   onSelectRef.current = onSelectAnnotation;
   const onUnanchoredChangeRef = useRef(onUnanchoredChange);
@@ -1442,7 +1448,6 @@ export function useHtmlAnnotation({
         justMintedIdRef.current = ann.id;
         iframeRef.current?.blur();
         post({ type: `${PREFIX}release-focus` });
-        post({ type: `${PREFIX}focus-mark`, id: ann.id });
         post({ type: `${PREFIX}track-mark-rect`, id: ann.id });
         setEditingPopover({
           id: ann.id,
@@ -1787,6 +1792,15 @@ export function useHtmlAnnotation({
     closeEditingPopover();
   }, [closeEditingPopover]);
 
+  const handleEditDelete = useCallback(() => {
+    const current = editingPopoverRef.current;
+    if (!current || !enabledRef.current || !onDeleteRef.current) return;
+    const id = current.id;
+    closeEditingPopover();
+    post({ type: `${PREFIX}remove-mark`, id });
+    onDeleteRef.current(id);
+  }, [closeEditingPopover, post]);
+
   const removeDraftTarget = useCallback(
     (key: string) => {
       if (!enabledRef.current) return;
@@ -1989,6 +2003,7 @@ export function useHtmlAnnotation({
     handleCommentClose,
     handleEditSubmit,
     handleEditClose,
+    handleEditDelete,
     handleFloatingQuickLabel,
     handleQuickLabelPickerDismiss,
     removeHighlight,

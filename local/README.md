@@ -137,6 +137,11 @@
     toolstrip displays `Page N / M` dead-center between the toolstrip and zoom controls; desktop
     `AppHeader` (`h-9`) and compact `AnnotationToolstrip` (`h-6`) tighten both top bars for more
     content space.
+44. **Delete from inline marker edit popover and avoid double focus-highlight** (`CommentPopover.tsx`,
+    `useHtmlAnnotation.ts`, `HtmlViewer.tsx`, `App.tsx`): `CommentPopover` takes an optional `onDelete`
+    action wired by `HtmlViewer` to `onDeleteAnnotation` (removing the highlight via `remove-mark` and
+    recording undo history); `mark-edit` no longer posts `focus-mark`, so clicking a marker never stacks
+    a persistent `.pn-hl-focus` glow on top of `.pn-hl-comment`.
 
 `main` mirrors `upstream/main` and is never committed to.
 
@@ -182,7 +187,8 @@ files and the DOM list as the patch left them, its own suites run. Every suite b
 | 39 | `26b527e88` | without | `detect-origin` |
 | 41 | `3519ea206` | without | `srcdoc`, `htmlPinpointProtocol` |
 | 42 | `13c6e1963` | without | `comment-presets`, `contentZoom`, `CommentPopover.within`, `CommentPopover.within.dom`, `srcdoc` |
-| 43 | `HEAD` | without | `srcdoc`, `htmlPinpointProtocol` |
+| 43 | `bf329bba0` | without | `srcdoc`, `htmlPinpointProtocol` |
+| 44 | `HEAD` | without | `htmlPinpointProtocol` |
 
 `apps/hook/hooks/mod/plan-review-gate` passes without 35 by design: it guards upstream's mod, not the patch.
 Patches 37 and 39 were checked on 2026-11-26 (`mine` at `0edc5ab5f`, on the build host, in a scratch tree, after the

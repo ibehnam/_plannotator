@@ -327,6 +327,7 @@ export interface HtmlViewerProps {
   annotations: Annotation[];
   onAddAnnotation: (ann: Annotation) => void;
   onEditAnnotation?: (id: string, updates: Partial<Annotation>) => void;
+  onDeleteAnnotation?: (id: string) => void;
   onSelectAnnotation: (id: string | null) => void;
   selectedAnnotationId: string | null;
   mode: EditorMode;
@@ -816,6 +817,7 @@ export const HtmlViewer = forwardRef<ViewerHandle, HtmlViewerProps>(
       annotations,
       onAddAnnotation,
       onEditAnnotation,
+      onDeleteAnnotation,
       onSelectAnnotation,
       selectedAnnotationId,
       mode,
@@ -1270,6 +1272,7 @@ export const HtmlViewer = forwardRef<ViewerHandle, HtmlViewerProps>(
       annotations,
       onAddAnnotation,
       onEditAnnotation: readOnly ? undefined : onEditAnnotation,
+      onDeleteAnnotation: readOnly ? undefined : onDeleteAnnotation,
       onSelectAnnotation,
       selectedAnnotationId,
       mode,
@@ -2298,6 +2301,7 @@ export const HtmlViewer = forwardRef<ViewerHandle, HtmlViewerProps>(
               keepAbove={inlineFrame ? iframeRef.current : undefined}
               mentionSource={mentionSource}
               onClose={hook.handleEditClose}
+              onDelete={onDeleteAnnotation ? hook.handleEditDelete : undefined}
               skillReferences
             />,
             document.body,

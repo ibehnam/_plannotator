@@ -8328,6 +8328,7 @@ const App: React.FC = () => {
                     annotations={viewerAnnotations}
                     onAddAnnotation={handleAddAnnotation}
                     onEditAnnotation={documentReadOnly ? undefined : handleEditAnnotation}
+                    onDeleteAnnotation={documentReadOnly ? undefined : handleDeleteAnnotation}
                     onSelectAnnotation={handleSelectAnnotation}
                     selectedAnnotationId={selectedAnnotationId}
                     mode={effectiveEditorMode}

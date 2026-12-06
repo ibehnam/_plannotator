@@ -2221,6 +2221,7 @@ describe.if(hasDom)('clicking a placed marker opens inline edit popover (Cmd+Ent
     document.body.appendChild(host);
     const root = createRoot(host);
     const edits: Array<{ id: string; updates: Partial<Annotation> }> = [];
+    const deleted: string[] = [];
     const selected: Array<string | null> = [];
     const pageNumbers: Array<{ current: number; total: number } | null> = [];
     let currentAnnotations: Annotation[] = [
@@ -2255,6 +2256,10 @@ describe.if(hasDom)('clicking a placed marker opens inline edit popover (Cmd+Ent
             onEditAnnotation={(id, updates) => {
               edits.push({ id, updates });
               currentAnnotations = currentAnnotations.map((a) => (a.id === id ? { ...a, ...updates } : a));
+            }}
+            onDeleteAnnotation={(id) => {
+              deleted.push(id);
+              currentAnnotations = currentAnnotations.filter((a) => a.id !== id);
             }}
             onSelectAnnotation={(id) => {
               selected.push(id);
@@ -2311,6 +2316,8 @@ describe.if(hasDom)('clicking a placed marker opens inline edit popover (Cmd+Ent
       expect(posted.some((m) => m.type === 'plannotator-bridge-release-focus')).toBe(true);
       expect(posted.some((m) => m.type === 'plannotator-bridge-track-mark-rect' && m.id === 'ann-1')).toBe(true);
       expect(posted.some((m) => m.type === 'plannotator-bridge-scroll-to')).toBe(false);
+      // Never stack a permanent .pn-hl-focus overlay on top of the existing highlight.
+      expect(posted.some((m) => m.type === 'plannotator-bridge-focus-mark' && m.id === 'ann-1')).toBe(false);
 
       const ta = document.querySelector<HTMLTextAreaElement>('[data-comment-popover] textarea');
       expect(ta).not.toBeNull();
@@ -2351,6 +2358,22 @@ describe.if(hasDom)('clicking a placed marker opens inline edit popover (Cmd+Ent
       });
       expect(document.querySelector('[data-comment-popover]')).toBeNull();
       expect(edits).toEqual([{ id: 'ann-1', updates: { text: 'Updated note' } }]);
+
+      // Reopen and click Delete -> closes popover, removes mark in bridge, and invokes onDeleteAnnotation.
+      await render();
+      posted.length = 0;
+      await sendFromBridge({
+        type: 'plannotator-bridge-mark-edit',
+        id: 'ann-1',
+        rect: { top: 80, left: 40, width: 160, height: 24 },
+      });
+      await act(async () => { await new Promise((r) => setTimeout(r, 10)); });
+      const delBtn = document.querySelector<HTMLButtonElement>('[data-comment-popover] [data-comment-delete]');
+      expect(delBtn).not.toBeNull();
+      await act(async () => { delBtn!.click(); });
+      expect(document.querySelector('[data-comment-popover]')).toBeNull();
+      expect(deleted).toEqual(['ann-1']);
+      expect(posted.some((m) => m.type === 'plannotator-bridge-remove-mark' && m.id === 'ann-1')).toBe(true);
     } finally {
       await act(async () => { root.unmount(); });
       host.remove();

@@ -105,6 +105,8 @@ interface CommentPopoverProps {
   onDraftChange?: (text: string, images?: ImageAttachment[]) => void;
   /** Called when popover is closed/cancelled */
   onClose: () => void;
+  /** Optional delete action when editing an existing comment. */
+  onDelete?: () => void;
   /** Opt-in: persist text + images across close/reopen, keyed by this string. Cleared on submit. */
   draftKey?: string;
   /** Whether image attachments are available in this comment surface. */
@@ -465,6 +467,7 @@ export const CommentPopover: React.FC<CommentPopoverProps> = ({
   onQuickLookGood,
   onDraftChange,
   onClose,
+  onDelete,
   draftKey,
   allowImages = true,
   allowEmptySubmit = false,
@@ -1133,6 +1136,26 @@ export const CommentPopover: React.FC<CommentPopoverProps> = ({
     onQuickLookGood();
     restoreOpeningFocus();
   };
+  const deleteButton = onDelete ? (
+    <button
+      type="button"
+      data-comment-delete="true"
+      onClick={() => {
+        if (draftKey) draftStore.delete(draftKey);
+        hostDraft.clear();
+        onDelete();
+        restoreOpeningFocus();
+      }}
+      aria-label="Delete comment"
+      title="Delete comment"
+      className="inline-flex items-center gap-1 px-2 py-1.5 text-xs font-medium rounded-md hover:bg-muted transition-colors"
+      style={{ color: 'var(--destructive)' }}
+    >
+      <Icon name="trash" size={13} />
+      <span>Delete</span>
+    </button>
+  ) : null;
+
   const quickLookGoodButton = onQuickLookGood ? (
     <button
       type="button"
@@ -1321,8 +1344,16 @@ export const CommentPopover: React.FC<CommentPopoverProps> = ({
               </button>
             )}
             <span className="pn-cbox-mid" />
-            {hasUnsavedContent && (
-              <button type="button" className="pn-cbox-tool pn-cbox-bin" onClick={discard} aria-label="Discard this comment" title="Discard this comment" data-comment-card-discard="">
+            {(onDelete || hasUnsavedContent) && (
+              <button
+                type="button"
+                className="pn-cbox-tool pn-cbox-bin"
+                onClick={onDelete ? () => { if (draftKey) draftStore.delete(draftKey); hostDraft.clear(); onDelete(); restoreOpeningFocus(); } : discard}
+                aria-label={onDelete ? 'Delete comment' : 'Discard this comment'}
+                title={onDelete ? 'Delete comment' : 'Discard this comment'}
+                data-comment-card-discard=""
+                data-comment-delete={onDelete ? 'true' : undefined}
+              >
                 <Icon name="trash" size={15} />
               </button>
             )}
@@ -1495,6 +1526,7 @@ export const CommentPopover: React.FC<CommentPopoverProps> = ({
                   variant="inline"
                 />
               )}
+              {deleteButton}
             </div>
           </div>
         </div>
@@ -1674,6 +1706,7 @@ export const CommentPopover: React.FC<CommentPopoverProps> = ({
               variant="inline"
             />
           )}
+          {deleteButton}
         </div>
       </div>
       </div>
